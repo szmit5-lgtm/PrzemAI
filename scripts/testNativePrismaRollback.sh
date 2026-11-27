@@ -30,6 +30,9 @@ const db=new PrismaClient();
   {id:"rollback-web",userId:user.id,title:"Browser fixture",channel:"WEB"},
   {id:"rollback-telegram",userId:user.id,title:"Telegram fixture",channel:"TELEGRAM"}
  ]});
+ const org=await db.organization.create({data:{name:"Rollback fixture",slug:"rollback-whatsapp-fixture"}});
+ await db.whatsAppMessage.create({data:{organizationId:org.id,externalMessageId:"wamid.rollback-fixture",
+  phoneNumberId:"fixture",contactWaId:"48123456789",messageType:"text",text:"Existing WhatsApp message"}});
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>db.$disconnect());
 JS
 )
@@ -63,12 +66,17 @@ node - <<'JS'
 const assert=require("node:assert/strict");
 const jwt=require("jsonwebtoken");
 const endpoint="http://127.0.0.1:3917/api/chat";
+const {PrismaClient}=require("@prisma/client");
+const db=new PrismaClient();
 const headers={Authorization:"Bearer "+jwt.sign({id:"rollback-fixture"},"local-rollback-only")};
 (async()=>{
  const result=await fetch(endpoint,{headers});
  assert.equal(result.status,200);
  assert.deepEqual((await result.json()).conversations.map(row=>row.id),["rollback-web"]);
  assert.equal((await fetch(endpoint+"/rollback-telegram",{headers})).status,404);
+ const message=await db.whatsAppMessage.findUniqueOrThrow({where:{externalMessageId:"wamid.rollback-fixture"}});
+ assert.equal(message.text,"Existing WhatsApp message");
+ assert.equal(message.draftState,null);
  console.log("Native Prisma migration and previous P0 API/worker smoke passed");
-})().catch(e=>{console.error(e);process.exitCode=1});
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>db.$disconnect());
 JS

@@ -108,6 +108,7 @@ async function handleChat({ db, msg, text, userId, telegramUserId, isStillLinked
     result = await chat(userId, shared ? shared[2] : text, id,
       { organizationId, channel, requestId, ...(shared && { sharedWebThread: true }) });
   } catch (error) {
+    if (shared && error.status === 403) return "Nie znaleziono rozmowy WWW w wybranym zakresie.";
     console.error("[TelegramChat] Shared chat failed", error?.name || "Error");
     return CHAT_ERROR;
   }
