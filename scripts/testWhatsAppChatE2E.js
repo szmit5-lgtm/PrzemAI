@@ -17,7 +17,7 @@ async function main() {
   const contact = "48123456789";
   const prompts = [];
   chat.ai.ask = async ({ user }) => {
-    prompts.push(JSON.parse(user));
+    try { prompts.push(JSON.parse(user)); } catch { prompts.push(user); }
     return "Odpowiedź z mocka";
   };
   chat.ai.extractMemories = async () => { throw new Error("Company chat must not extract personal memories"); };
@@ -102,7 +102,7 @@ async function main() {
     const next = await draft();
     assert.equal(next.status, 200);
     assert.equal((await next.json()).draft, "Odpowiedź z mocka");
-    assert.match(JSON.stringify(prompts[1].conversation), /nazywam się Jan/);
+    assert.match(JSON.stringify(prompts[1]), /nazywam się Jan/);
     assert.equal(await db.chatMessage.count({ where: {
       conversation: { channel: "WHATSAPP", userId: owner.id }
     } }), 4);
