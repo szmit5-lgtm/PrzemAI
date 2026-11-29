@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrzemAI Desktop</title><link rel="stylesheet" href="styles.css"></head>
+<body>
+<button id="bubble" hidden aria-label="Otwórz General Agenta">PrzemAI</button>
+<main id="panel" hidden>
+  <header><h1>General Agent</h1><button id="logout" hidden>Wyloguj</button></header>
+  <form id="login">
+    <label>E-mail <input name="email" required type="email" autocomplete="username"></label>
+    <label>Hasło <input name="password" required type="password" autocomplete="current-password"></label>
+    <button>Zaloguj się</button>
+  </form>
+  <section id="chat" hidden aria-label="Czat">
+    <div class="toolbar"><label>Historia <select id="threads"><option value="">Nowa rozmowa</option></select></label>
+    <button id="refresh" type="button">Odśwież</button></div>
+    <div id="messages" aria-label="Wiadomości" aria-live="polite"></div>
+    <form id="composer"><label>Wiadomość <textarea name="message" maxlength="12000" required></textarea></label><button>Wyślij</button></form>
+  </section>
+  <p id="feedback" role="status"></p>
+</main>
+<script type="module" src="panel.mjs"></script>
+</body>
+</html>

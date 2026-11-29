@@ -1,0 +1,28 @@
+name: PrzemAI Desktop Windows prototype
+on:
+  push:
+    branches: [prototype/przemai-desktop-windows]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/*.test.mjs
+      - run: rustup default stable-x86_64-pc-windows-msvc
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: npx --yes @tauri-apps/cli@2.8.4 build --bundles nsis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: przemai-desktop-windows-unsigned
+          path: desktop/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 1
