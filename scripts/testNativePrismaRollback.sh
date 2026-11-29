@@ -14,7 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 echo "Preparing previous P0 checkout"
-git archive 45b4fcd61a4a4794c04b061011549a1974a56ae1 | tar -x -C "$scratch"
+git archive f04909be965db59b4f163cee8812816ab4fb5014 | tar -x -C "$scratch"
 cp -a node_modules "$scratch/"
 (
   cd "$scratch"
@@ -30,7 +30,7 @@ const db=new PrismaClient();
   {id:"rollback-web",userId:user.id,title:"Browser fixture",channel:"WEB"},
   {id:"rollback-telegram",userId:user.id,title:"Telegram fixture",channel:"TELEGRAM"}
  ]});
- const org=await db.organization.create({data:{name:"Rollback fixture",slug:"rollback-whatsapp-fixture"}});
+ const org=await db.organization.create({data:{id:"rollback-org",name:"Rollback fixture",slug:"rollback-whatsapp-fixture"}});
  await db.whatsAppMessage.create({data:{organizationId:org.id,externalMessageId:"wamid.rollback-fixture",
   phoneNumberId:"fixture",contactWaId:"48123456789",messageType:"text",text:"Existing WhatsApp message"}});
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>db.$disconnect());
@@ -44,7 +44,7 @@ echo "Generating candidate client and applying candidate migrations"
 echo "Starting previous P0 API and worker with AI disabled"
 (
   cd "$scratch"
-  exec env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" PORT=3917 JWT_SECRET=local-rollback-only OPENAI_DAILY_REQUEST_LIMIT=0 node server.js
+  exec env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" PORT=3917 JWT_SECRET=local-rollback-only OPENAI_DAILY_REQUEST_LIMIT=0 WHATSAPP_APP_SECRET=local-wa-only WHATSAPP_ORGANIZATION_ID=rollback-org WHATSAPP_PHONE_NUMBER_ID=700 node server.js
 ) > "$scratch/api.log" 2>&1 &
 api_pid=$!
 (
@@ -74,6 +74,13 @@ const headers={Authorization:"Bearer "+jwt.sign({id:"rollback-fixture"},"local-r
  assert.equal(result.status,200);
  assert.deepEqual((await result.json()).conversations.map(row=>row.id),["rollback-web"]);
  assert.equal((await fetch(endpoint+"/rollback-telegram",{headers})).status,404);
+ const raw = JSON.stringify({object:"whatsapp_business_account",entry:[{changes:[{field:"messages",value:{
+  metadata:{phone_number_id:"700"}, messages:[{id:"wamid.rollback.new",from:"48123456789",type:"text",text:{body:"Fixture"}}]
+ }}]}]});
+ const signature = require("node:crypto").createHmac("sha256","local-wa-only").update(raw).digest("hex");
+ for(let i=0;i<2;i++) assert.equal((await fetch("http://127.0.0.1:3917/api/whatsapp/webhook",{
+  method:"POST",headers:{"content-type":"application/json","x-hub-signature-256":"sha256="+signature},body:raw})).status,200);
+ assert.equal(await db.whatsAppMessage.count({where:{externalMessageId:"wamid.rollback.new"}}),1);
  const message=await db.whatsAppMessage.findUniqueOrThrow({where:{externalMessageId:"wamid.rollback-fixture"}});
  assert.equal(message.text,"Existing WhatsApp message");
  assert.equal(message.draftState,null);

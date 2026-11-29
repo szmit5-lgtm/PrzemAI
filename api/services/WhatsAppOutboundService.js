@@ -36,7 +36,7 @@ async function applyDeliveryStatus(tx, scope, update) {
 async function approveAndSend({ db, source, userId, digest,
   enabled = process.env.WHATSAPP_OUTBOUND_ENABLED === "true",
   token = process.env.WHATSAPP_ACCESS_TOKEN, fetchRequest = fetch, getDraft = (...args) => require("./WhatsAppChatService").prepareDraft(...args),
-  now = Date.now() }) {
+  now = Date.now(), assertConsent = async () => {} }) {
   if (!enabled || !token) throw fail(503, "Wysyłka WhatsApp jest wstrzymana.");
   if (!/^\d{1,32}$/.test(source.phoneNumberId) || !/^\d{6,20}$/.test(source.contactWaId))
     throw fail(409, "Nieprawidłowe powiązanie kanału.");
@@ -65,6 +65,7 @@ async function approveAndSend({ db, source, userId, digest,
   // An ambiguous network result is retained. The same source can never be sent again.
   try {
     if (await getDraft(db, scope, userId, source) !== draft) throw fail(409, "Treść szkicu się zmieniła.");
+    await assertConsent();
     const response = await fetchRequest(`https://graph.facebook.com/v24.0/${source.phoneNumberId}/messages`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },

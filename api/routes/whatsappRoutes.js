@@ -7,6 +7,7 @@ const { evaluateOutbound } = require("../services/WhatsAppPolicy");
 const { OrganizationService } = require("../services/OrganizationService");
 const { PAIRING, createLink, redeemLink, linkedUserId, prepareDraft } = require("../services/WhatsAppChatService");
 const { MESSAGE_ID, applyDeliveryStatus, approveAndSend, draftDigest } = require("../services/WhatsAppOutboundService");
+const { OPT_OUT, autoEnabled, autoReply, routineReply, updateConsent } = require("../services/WhatsAppRoutineReply");
 const router = express.Router();
 
 // Private conversations and generated drafts must never be cached by browsers,
@@ -99,6 +100,7 @@ router.post("/webhook", async (req, res) => {
       }
     }
     if (deliveries.length || statusUpdates.length) {
+      const queued = [];
       const insertedCount = await prisma.$transaction(async tx => {
         let count = 0;
         for (const { code, media, providerTimestamp, data } of deliveries) {
@@ -109,11 +111,24 @@ router.post("/webhook", async (req, res) => {
           const inserted = await tx.whatsAppMessage.createMany({ data, skipDuplicates: true });
           count += inserted.count;
           if (inserted.count && code) await redeemLink(tx, data, code);
+          const userId = data.metadata?.chatUserId;
+          if (inserted.count && userId && data.messageType === "text" && typeof data.text === "string") {
+            if (OPT_OUT.test(data.text.trim())) await updateConsent(tx, data, userId, false);
+            else if (autoEnabled() && routineReply(data.text)) queued.push(data.externalMessageId);
+          }
         }
         for (const update of statusUpdates) await applyDeliveryStatus(tx, { organizationId, phoneNumberId }, update);
         return count;
       });
       if (deliveries.length) console.info("[WhatsApp] WEBHOOK_ACCEPTED", { received: deliveries.length, inserted: insertedCount });
+      if (queued.length) res.once("finish", () => {
+        void (async () => {
+          for (const id of queued) {
+            try { await autoReply(prisma, id); }
+            catch (error) { console.error("[WhatsApp] Automatic reply stopped", error.code || error.name); }
+          }
+        })();
+      });
     }
     return res.sendStatus(200);
   } catch (error) {
@@ -220,6 +235,25 @@ router.post("/organizations/:organizationId/draft-preview", verifyToken, async (
     if (error.status === 403 || error.status === 409) return res.sendStatus(error.status);
     console.error("WhatsApp draft preview failed:", error?.code || "UNKNOWN");
     return res.status(503).json({ success: false, error: "Podgląd szkicu niedostępny." });
+  }
+});
+
+router.put("/organizations/:organizationId/routine-replies", verifyToken, async (req, res) => {
+  const { organizationId } = req.params;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const { contactWaId, enabled } = req.body || {};
+  if (typeof contactWaId !== "string" || !/^\d{6,20}$/.test(contactWaId) || typeof enabled !== "boolean")
+    return res.sendStatus(400);
+  if (!phoneNumberId || organizationId !== process.env.WHATSAPP_ORGANIZATION_ID)
+    return res.sendStatus(403);
+  try {
+    await new OrganizationService({ db: prisma }).membership(req.user.id, organizationId);
+    const expiresAt = await updateConsent(prisma, { organizationId, phoneNumberId, contactWaId }, req.user.id, enabled);
+    return res.json({ success: true, expiresAt });
+  } catch (error) {
+    if ([403, 409].includes(error.status)) return res.sendStatus(error.status);
+    console.error("[WhatsApp] Automatic reply preferences failed", error.code || error.name);
+    return res.sendStatus(503);
   }
 });
 

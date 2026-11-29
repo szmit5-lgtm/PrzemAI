@@ -16,9 +16,13 @@ function bindingId({ organizationId, phoneNumberId, contactWaId }) {
   return scopedId("wa-binding-", organizationId, phoneNumberId, contactWaId);
 }
 
-async function linkedUserId(db, scope) {
+async function getBinding(db, scope) {
   const binding = await db.history.findUnique({ where: { id: bindingId(scope) } });
-  return binding?.type === BINDING ? binding.userId : null;
+  return binding?.type === BINDING ? binding : null;
+}
+
+async function linkedUserId(db, scope) {
+  return (await getBinding(db, scope))?.userId ?? null;
 }
 
 async function createLink(db, userId, organizationId, phoneNumberId) {
@@ -55,7 +59,10 @@ async function redeemLink(tx, scope, code) {
   }, skipDuplicates: true });
 }
 
-async function prepareDraft(db, scope, userId, message, sharedId = null, chat = require("./ChatService"), loadMedia = (...args) => require("./MessagingMediaService").fromWhatsApp(...args)) {
+async function prepareDraft(db, scope, userId, message, sharedId = null, {
+  chat = require("./ChatService"), loadMedia = (...args) => require("./MessagingMediaService").fromWhatsApp(...args),
+  routineOnly = false
+} = {}) {
   const { organizationId, phoneNumberId, contactWaId } = scope;
   const organizations = new OrganizationService({ db });
   async function authorize() {
@@ -81,7 +88,7 @@ async function prepareDraft(db, scope, userId, message, sharedId = null, chat = 
       await authorize();
       const text = transcript || message.text?.trim() || "Przeanalizuj załącznik.";
       const reply = await chat.chat(userId, text.slice(0, 12000), conversationId, {
-        organizationId, channel: CHANNEL, ...(attachment && { attachment }), requestId: scopedId("wa-", message.externalMessageId), ...(sharedId && { sharedWebThread: true })
+        organizationId, channel: CHANNEL, ...(routineOnly && { routineOnly }), ...(attachment && { attachment }), requestId: scopedId("wa-", message.externalMessageId), ...(sharedId && { sharedWebThread: true })
       });
       await authorize();
       await db.whatsAppMessage.update({ where: { id: message.id }, data: {
@@ -106,4 +113,4 @@ async function prepareDraft(db, scope, userId, message, sharedId = null, chat = 
   return reply.content;
 }
 
-module.exports = { PAIRING, createLink, redeemLink, linkedUserId, prepareDraft };
+module.exports = { PAIRING, createLink, redeemLink, linkedUserId, getBinding, prepareDraft };

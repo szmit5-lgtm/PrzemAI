@@ -21,7 +21,7 @@ function createHarness(env = { WHATSAPP_APP_SECRET: "test-only-secret",
     } }
   };
   prisma.$transaction = callback => callback(prisma);
-  const router = { use() {}, get() {}, post(route, handler) { posts.set(route, handler); } };
+  const router = { use() {}, get() {}, post(route, handler) { posts.set(route, handler); }, put() {} };
   const mocks = {
     express: { Router: () => router },
     crypto,
@@ -30,6 +30,7 @@ function createHarness(env = { WHATSAPP_APP_SECRET: "test-only-secret",
     "../services/OrganizationService": {},
     "../services/WhatsAppChatService": { PAIRING: /^Pairing /, linkedUserId: async () => null },
     "../services/WhatsAppOutboundService": require("../api/services/WhatsAppOutboundService"),
+    "../services/WhatsAppRoutineReply": require("../api/services/WhatsAppRoutineReply"),
     "../services/WhatsAppPolicy": { evaluateOutbound: () => ({}) }
   };
   vm.runInNewContext(source, {

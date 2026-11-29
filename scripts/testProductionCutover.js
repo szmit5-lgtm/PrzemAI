@@ -62,6 +62,9 @@ async function main() {
 
   try {
     assert.equal((await db.chatConversation.findUniqueOrThrow({ where: { id: "cutover-web" } })).channel, "WEB");
+    const preservedWa = await db.whatsAppMessage.findUniqueOrThrow({ where: { externalMessageId: "wamid.cutover" } });
+    assert.equal(preservedWa.text, "Existing WhatsApp receipt");
+    assert.equal(preservedWa.phoneNumberId, "700");
     const [member, outsider] = await Promise.all(["member", "outsider"].map(role =>
       db.user.create({ data: { email: role + "@cutover.example.test", password: "fixture" } })));
     const org = await db.organization.create({ data: {

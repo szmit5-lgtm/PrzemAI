@@ -5,6 +5,7 @@ const AIEngine = require("../../core/ai/AIEngine");
 const TaskService = require("./TaskService");
 const MemoryService = require("./MemoryService");
 const SettingsService = require("./SettingsService");
+const { routineReply } = require("./WhatsAppRoutineReply");
 const GeneralAgentService = require("./GeneralAgentService");
 const { OrganizationService } = require("./OrganizationService");
 const { redactText, documentReport } = require("../../lib/aiContext");
@@ -23,12 +24,14 @@ class ChatService {
 
     }
 
-    async chat(userId, message, conversationId = null, { organizationId = null, requestId = null, channel = "WEB", sharedWebThread = false, background = false, attachment = null } = {}) {
+    async chat(userId, message, conversationId = null, { organizationId = null, requestId = null, channel = "WEB", sharedWebThread = false, background = false, attachment = null, routineOnly = false } = {}) {
 
         if (typeof userId !== "string" || !userId) throw new Error("Brak uwierzytelnionego użytkownika.");
         if (typeof message !== "string" || !message.trim() || message.length > 12000)
             throw new Error("Nieprawidłowa wiadomość.");
 
+        const routine = routineOnly && channel === "WHATSAPP" && !attachment ? routineReply(message) : null;
+        if (routineOnly && !routine) throw new Error("Unsupported automatic reply");
         if (sharedWebThread) await this.assertSharedWebThread(userId, conversationId, organizationId);
         else if (organizationId) await new OrganizationService().membership(userId, organizationId);
         const storageChannel = sharedWebThread ? "WEB" : channel;
@@ -87,7 +90,7 @@ class ChatService {
             }
         }
         const compareAttachment = attachment && organizationId && /\b(porównaj|porownaj|zestaw|zweryfikuj)\b/iu.test(message);
-        const delegated = remembered ? { answer: remembered } : (!attachment || compareAttachment) && await this.general.handleTurn({
+        const delegated = routine || remembered ? { answer: routine || remembered } : (!attachment || compareAttachment) && await this.general.handleTurn({
             userId, conversationId: conversation.id, organizationId,
             turnId: turn.id, message, historyEnabled: settings.historyEnabled, background, attachment
         });

@@ -47,7 +47,7 @@ async function main() {
     fetchRequest: async (url, request) => {
       assert.equal(url, "https://graph.facebook.com/v24.0/700/messages");
       outgoing.push(JSON.parse(request.body));
-      return Response.json({ messages: [{ id: replyProviderId }] });
+      return Response.json({ messages: [{ id: replyProviderId + "-" + outgoing.length }] });
     } });
   app.use(require("../api/routes/whatsappRoutes"));
   app.use("/api/chat", require("../api/routes/chatRoutes"));
@@ -76,10 +76,11 @@ async function main() {
         "content-type": "application/json", ...headers
       } });
     }
-    function authenticated(path, user, data) {
-      return post(prefix + path, JSON.stringify(data), {
+    function authenticated(path, user, data, method = "POST") {
+      return fetch(base + prefix + path, { method, body: JSON.stringify(data), headers: {
+        "content-type": "application/json",
         authorization: "Bearer " + jwt.sign({ id: user.id }, process.env.JWT_SECRET)
-      });
+      } });
     }
     function webhook(fields, { valid = true, phone = "700" } = {}) {
       const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{
@@ -134,7 +135,7 @@ async function main() {
     assert.deepEqual(attempts.map(result => result.status).sort(), [202, 409]);
     assert.equal(outgoing.length, 1);
     assert.equal(outgoing[0].to, contact);
-    const status = id => ({ id: replyProviderId, status: id, biz_opaque_callback_data: outgoing[0].biz_opaque_callback_data });
+    const status = id => ({ id: replyProviderId + "-1", status: id, biz_opaque_callback_data: outgoing[0].biz_opaque_callback_data });
     assert.equal((await webhook({ statuses: [status("read")] }, { phone: "701" })).status, 200);
     const getOutbound = () => db.whatsAppOutbound.findUnique({ where: { sourceMessageId: approval.sourceMessageId } });
     assert.equal((await getOutbound()).status, "ACCEPTED");
@@ -232,6 +233,32 @@ async function main() {
     });
     const revokedThread = await fetch(base + "/api/chat/" + conversationId, { headers: webAuth });
     assert.doesNotMatch(JSON.stringify(await revokedThread.json()), /Kontynuacja (Telegram|WhatsApp)/);
+
+    await db.organizationMembership.updateMany({
+      where: { userId: owner.id, organizationId: org.id }, data: { status: "ACTIVE" }
+    });
+    process.env.WHATSAPP_OUTBOUND_ENABLED = "true";
+    process.env.WHATSAPP_AUTO_REPLY_ENABLED = "true";
+    process.env.WHATSAPP_ACCESS_TOKEN = "synthetic-only";
+    assert.equal((await authenticated("/routine-replies", other, { contactWaId: contact, enabled: true }, "PUT")).status, 403);
+    assert.equal((await authenticated("/routine-replies", owner, { contactWaId: contact, enabled: true }, "PUT")).status, 200);
+    const beforePrompt = prompts.length;
+    assert.equal((await webhook({ messages: [message("Cześć, zapłać fakturę")] })).status, 200);
+    assert.equal(outgoing.length, 1);
+    const hello = message("Cześć");
+    assert.deepEqual((await Promise.all([webhook({ messages: [hello] }), webhook({ messages: [hello] })]))
+      .map(result => result.status), [200, 200]);
+    for (let i = 0; i < 40 && outgoing.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(outgoing.length, 2);
+    assert.match(outgoing.at(-1).text.body, /asystent PrzemAI/);
+    assert.equal(prompts.length, beforePrompt);
+    const automatic = await db.whatsAppMessage.findUnique({ where: { externalMessageId: hello.id } });
+    assert.equal(automatic.draftState, "READY");
+    assert.equal((await webhook({ messages: [message("STOP"), message("Hej")] })).status, 200);
+    const bindings = await db.history.findMany({ where: { userId: owner.id, type: "WHATSAPP_BINDING" } });
+    assert.equal(bindings.length, 1);
+    assert.equal(bindings[0].report.autoReplyUntil, null);
+    assert.equal(outgoing.length, 2);
 
     console.log("WhatsApp webhook and shared WWW–Telegram–WhatsApp thread E2E passed");
   } finally {
