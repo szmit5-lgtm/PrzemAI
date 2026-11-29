@@ -86,8 +86,11 @@ export default function ChatPage(){
      if(active&&Array.isArray(result?.data)){
        const companies=result.data.filter(org=>org.status==="ACTIVE");
        setOrganizations(companies);
-       const remembered=localStorage.getItem("przemai-active-organization");
-       if(companies.some(org=>org.id===remembered))setOrganizationId(current=>current||remembered);
+       const remembered=[
+         localStorage.getItem("przemai-primary-organization"),
+         localStorage.getItem("przemai-active-organization")
+       ].find(id=>companies.some(org=>org.id===id));
+       if(remembered)setOrganizationId(current=>current||remembered);
      }
    }).catch(()=>{});
    return ()=>{active=false;};
