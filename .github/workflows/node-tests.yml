@@ -100,7 +100,17 @@ jobs:
       - name: Railway Windows preflight rehearsal
         if: github.ref_name == 'release/przemai-p1-candidate'
         timeout-minutes: 6
-        run: bash scripts/testRailwayP1PowerShell.sh
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          if ! bash scripts/testRailwayP1PowerShell.sh 2>&1 | tee "$log"; then
+            details=$(tail -15 "$log")
+            details=${details//%/%25}
+            details=${details//$'\r'/%0D}
+            details=${details//$'\n'/%0A}
+            echo "::error title=PowerShell rehearsal failed::$details"
+            exit 1
+          fi
       - name: Audit npm dependencies
         run: npm audit --audit-level=low
       - name: Run Node tests

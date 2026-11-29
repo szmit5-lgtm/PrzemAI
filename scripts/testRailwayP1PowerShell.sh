@@ -58,7 +58,11 @@ if PRZEMAI_FIXTURE_PROD_ID=7708100274115854395 pwsh "${arguments[@]}" > "$sandbo
   echo 'Unexpected success against incorrect source cluster' >&2
   exit 1
 fi
-grep -q SOURCE_CLUSTER_MISMATCH "$sandbox/denied"
+if ! grep -q SOURCE_CLUSTER_MISMATCH "$sandbox/denied"; then
+  grep -o 'P1_PREFLIGHT_BLOCKED .*' "$sandbox/denied" | tail -1 >&2 || true
+  echo 'Preflight stopped before the expected source identity check' >&2
+  exit 1
+fi
 ! grep -q fixtureNeverPrint "$sandbox/denied"
 echo 'Wrong production cluster rejected before copy and secrets redacted'
 if [[ ${1:-} == --guards-only ]]; then exit; fi
