@@ -45,6 +45,7 @@ async function companyCommand({ db, organizations, userId, selectionKey, argumen
 }
 
 async function handleChat({ db, msg, text, userId, telegramUserId, isStillLinked, chat,
+  loadAttachment = (...args) => require("./MessagingMediaService").fromTelegram(...args),
   transcribe = (...args) => require("./TelegramVoiceService").transcribeTelegramVoice(...args) }) {
   if (!Number.isSafeInteger(msg.message_id) || msg.message_id <= 0)
     return "Nie można potwierdzić identyfikatora wiadomości.";
@@ -95,6 +96,14 @@ async function handleChat({ db, msg, text, userId, telegramUserId, isStillLinked
     });
   }
 
+  let attachment;
+  if (msg.document || msg.photo?.length) {
+    if (!await isStillLinked() || !await hasAccess(organizations, userId, organizationId)) return null;
+    try { attachment = await loadAttachment(msg); }
+    catch { return "Nie udało się odczytać załącznika. Wyślij PDF, DOCX, XLSX, JPG lub PNG do 4 MB."; }
+    if (!await isStillLinked() || !await hasAccess(organizations, userId, organizationId)) return null;
+    if (!text) text = "Przeanalizuj załącznik.";
+  }
   if (!text && msg.voice) {
     if (!await isStillLinked()) return null;
     try { text = await transcribe(msg.voice); }
@@ -106,7 +115,7 @@ async function handleChat({ db, msg, text, userId, telegramUserId, isStillLinked
   let result;
   try {
     result = await chat(userId, shared ? shared[2] : text, id,
-      { organizationId, channel, requestId, ...(shared && { sharedWebThread: true }) });
+      { organizationId, channel, requestId, ...(attachment && { attachment }), ...(shared && { sharedWebThread: true }) });
   } catch (error) {
     if (shared && error.status === 403) return "Nie znaleziono rozmowy WWW w wybranym zakresie.";
     console.error("[TelegramChat] Shared chat failed", error?.name || "Error");

@@ -6,6 +6,7 @@ const verifyToken = require("../middleware/verifyToken");
 const { evaluateOutbound } = require("../services/WhatsAppPolicy");
 const { OrganizationService } = require("../services/OrganizationService");
 const { PAIRING, createLink, redeemLink, linkedUserId, prepareDraft } = require("../services/WhatsAppChatService");
+const { MESSAGE_ID, applyDeliveryStatus, approveAndSend, draftDigest } = require("../services/WhatsAppOutboundService");
 const router = express.Router();
 
 // Private conversations and generated drafts must never be cached by browsers,
@@ -63,47 +64,55 @@ router.post("/webhook", async (req, res) => {
     const entries = req.body.entry;
     if (!Array.isArray(entries) || entries.length > 100) return res.sendStatus(400);
     const deliveries = [];
+    const statusUpdates = [];
     for (const entry of entries) {
       if (!Array.isArray(entry?.changes) || entry.changes.length > 100) return res.sendStatus(400);
       for (const change of entry.changes) {
         if (change?.field !== "messages" || change.value?.metadata?.phone_number_id !== phoneNumberId) continue;
         const { messages, statuses } = change.value;
-        if (messages === undefined && Array.isArray(statuses)) continue;
+        if (Array.isArray(statuses)) {
+          if (statuses.length + statusUpdates.length > 100) return res.sendStatus(400);
+          statusUpdates.push(...statuses);
+          if (messages === undefined) continue;
+        }
         if (!Array.isArray(messages) || deliveries.length + messages.length > 100) return res.sendStatus(400);
         for (const message of messages) {
-          if (typeof message?.id !== "string" || !/^wamid\.[\w.+/=\-]{1,250}$/.test(message.id) ||
+          if (typeof message?.id !== "string" || !MESSAGE_ID.test(message.id) ||
               typeof message.from !== "string" || !/^\d{6,20}$/.test(message.from)) return res.sendStatus(400);
           const messageType = typeof message.type === "string" ? message.type.slice(0, 40) : "unknown";
           const body = messageType === "text" && typeof message.text?.body === "string"
             ? message.text.body.slice(0, 16000) : null;
+          const media = ["image", "document", "audio"].includes(messageType) &&
+            /^\d{1,32}$/.test(message[messageType]?.id || "") ? { id: message[messageType].id, type: messageType } : null;
           const pairing = PAIRING.exec(body?.trim() || "");
           const timestamp = Number(message.timestamp);
           const receivedAt = Number.isSafeInteger(timestamp) && timestamp > 0 &&
             timestamp < 4102444800 ? new Date(timestamp * 1000) : new Date();
           deliveries.push({
-            code: pairing?.[1],
+            code: pairing?.[1], media,
             data: { organizationId, phoneNumberId, contactWaId: message.from,
               externalMessageId: message.id, messageType: pairing ? "pairing" : messageType,
-              text: pairing ? null : body, receivedAt }
+              text: pairing ? null : body ?? (media ? String(message[messageType].caption || "").slice(0, 12000) : null), receivedAt }
           });
         }
       }
     }
-    if (deliveries.length) {
+    if (deliveries.length || statusUpdates.length) {
       const insertedCount = await prisma.$transaction(async tx => {
         let count = 0;
-        for (const { code, data } of deliveries) {
-          if (data.messageType === "text" && data.text) {
+        for (const { code, media, data } of deliveries) {
+          if ((data.messageType === "text" && data.text) || media) {
             const chatUserId = await linkedUserId(tx, data);
-            if (chatUserId) data.metadata = { chatUserId };
+            if (chatUserId) data.metadata = { chatUserId, ...(media && { media }) };
           }
           const inserted = await tx.whatsAppMessage.createMany({ data, skipDuplicates: true });
           count += inserted.count;
           if (inserted.count && code) await redeemLink(tx, data, code);
         }
+        for (const update of statusUpdates) await applyDeliveryStatus(tx, { organizationId, phoneNumberId }, update);
         return count;
       });
-      console.info("[WhatsApp] WEBHOOK_ACCEPTED", { received: deliveries.length, inserted: insertedCount });
+      if (deliveries.length) console.info("[WhatsApp] WEBHOOK_ACCEPTED", { received: deliveries.length, inserted: insertedCount });
     }
     return res.sendStatus(200);
   } catch (error) {
@@ -194,18 +203,44 @@ router.post("/organizations/:organizationId/draft-preview", verifyToken, async (
     await new OrganizationService({ db: prisma }).membership(req.user.id, organizationId);
     const scope = { organizationId, phoneNumberId, contactWaId };
     const last = await prisma.whatsAppMessage.findFirst({
-      where: { ...scope, direction: "INBOUND", messageType: "text", text: { not: null } },
+      where: { ...scope, direction: "INBOUND", messageType: { in: ["text", "image", "document", "audio"] }, text: { not: null } },
       orderBy: [{ receivedAt: "desc" }, { id: "desc" }]
     });
-    if (!last?.text?.trim()) return res.sendStatus(404);
+    if (!last || (!last.text?.trim() && !last.metadata?.media)) return res.sendStatus(404);
     const draft = await prepareDraft(prisma, scope, req.user.id, last, conversationId);
+    const delivery = await prisma.whatsAppOutbound.findUnique({
+      where: { sourceMessageId: last.id }, select: { status: true }
+    });
     return res.json({ success: true, contactWaId, sourceMessageId: last.id,
-      draft, requiresHumanApproval: true, sent: false,
+      draft, draftDigest: draftDigest(draft), requiresHumanApproval: true,
+      deliveryStatus: delivery?.status ?? null, sent: ["SENT", "DELIVERED", "READ"].includes(delivery?.status),
       policy: evaluateOutbound({ text: draft, globalPaused: true }) });
   } catch (error) {
     if (error.status === 403 || error.status === 409) return res.sendStatus(error.status);
     console.error("WhatsApp draft preview failed:", error?.code || "UNKNOWN");
     return res.status(503).json({ success: false, error: "Podgląd szkicu niedostępny." });
+  }
+});
+
+router.post("/organizations/:organizationId/approve-send", verifyToken, async (req, res) => {
+  const { organizationId } = req.params;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const { sourceMessageId, digest, approve } = req.body || {};
+  if (approve !== true || typeof sourceMessageId !== "string" || !/^[a-z0-9]{20,40}$/.test(sourceMessageId) ||
+      typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return res.sendStatus(400);
+  if (!phoneNumberId || organizationId !== process.env.WHATSAPP_ORGANIZATION_ID)
+    return res.sendStatus(403);
+  try {
+    await new OrganizationService({ db: prisma }).membership(req.user.id, organizationId);
+    const source = await prisma.whatsAppMessage.findFirst({
+      where: { id: sourceMessageId, organizationId, phoneNumberId, direction: "INBOUND" }
+    });
+    if (!source) return res.sendStatus(404);
+    return res.status(202).json(await approveAndSend({ db: prisma, source, userId: req.user.id, digest }));
+  } catch (error) {
+    if ([403, 409, 503].includes(error.status)) return res.status(error.status).json({ success: false, error: error.message });
+    console.error("[WhatsApp] Outbound delivery unconfirmed", error.code || error.name);
+    return res.sendStatus(503);
   }
 });
 
@@ -215,7 +250,7 @@ router.get("/status", verifyToken, (_req, res) => res.json({
   phase: "PERSISTENCE_CONFIGURED_WHEN_MIGRATED",
   connected: false,
   persistenceConfigured: Boolean(process.env.WHATSAPP_ORGANIZATION_ID && process.env.WHATSAPP_PHONE_NUMBER_ID),
-  sendingEnabled: false,
+  sendingEnabled: process.env.WHATSAPP_OUTBOUND_ENABLED === "true" && Boolean(process.env.WHATSAPP_ACCESS_TOKEN),
   webhookConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN && process.env.WHATSAPP_APP_SECRET),
   groupsRealtimeSupported: false
 }));

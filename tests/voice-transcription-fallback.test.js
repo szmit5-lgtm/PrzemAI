@@ -89,7 +89,9 @@ test("audio to transcription endpoint never includes account identifiers in outb
   const OpenAI = class {};
   const dependencies = {
     "openai": OpenAI,
-    "../../lib/openAIRequestPolicy": { openAIRequestPolicy: () => ({ maxRetries: 0 }) },
+    "../../lib/openAIRequestPolicy": { reserveBoundedAudio: () => assert.fail("A mocked client never reserves spending") },
+    ...Object.fromEntries(["node:child_process", "node:util", "node:fs/promises", "node:os", "node:path"]
+      .map(name => [name, require(name)])),
     "openai/uploads": { toFile: async (buffer, name, options) => {
       calls.push({ name, options, bytes: buffer.length });
       return { file: true };

@@ -26,6 +26,28 @@ async function main() {
   process.env.WHATSAPP_PHONE_NUMBER_ID = "700";
   const app = express();
   app.use(express.json({ verify: (req, _res, raw) => { req.rawBody = raw; } }));
+  const adapters = require("../api/services/MessagingMediaService");
+  const mediaCalls = [];
+  adapters.fromWhatsApp = async (media, phoneId) => {
+    assert.equal(phoneId, "700");
+    mediaCalls.push(media.type);
+    return media.type === "audio" ? { transcript: "Nagrana wiadomość testowa" }
+      : { attachment: { name: "fixture", text: "Treść dokumentu lub zdjęcia" } };
+  };
+  adapters.fromTelegram = async msg => {
+    assert.ok(msg.document || msg.photo?.length);
+    mediaCalls.push("telegram-document");
+    return { name: "telegram.pdf", text: "Dokument Telegram" };
+  };
+  const outbound = require("../api/services/WhatsAppOutboundService");
+  const approveAndSend = outbound.approveAndSend;
+  const outgoing = [];
+  outbound.approveAndSend = options => approveAndSend({ ...options, enabled: true, token: "mock-only",
+    fetchRequest: async (url, request) => {
+      assert.equal(url, "https://graph.facebook.com/v24.0/700/messages");
+      outgoing.push(JSON.parse(request.body));
+      return Response.json({ messages: [{ id: "wamid.mock-reply" }] });
+    } });
   app.use(require("../api/routes/whatsappRoutes"));
   app.use("/api/chat", require("../api/routes/chatRoutes"));
   const telegram = require("../api/services/TelegramBridgeService");
@@ -100,7 +122,22 @@ async function main() {
     assert.equal((await draft(other)).status, 403);
     const first = await draft();
     assert.equal(first.status, 200);
-    assert.equal((await first.json()).sent, false);
+    const firstDraft = await first.json();
+    assert.equal(firstDraft.sent, false);
+    const approval = { sourceMessageId: firstDraft.sourceMessageId, digest: firstDraft.draftDigest, approve: true };
+    assert.equal((await authenticated("/approve-send", other, approval)).status, 403);
+    assert.equal((await authenticated("/approve-send", owner, { ...approval, digest: "a".repeat(64) })).status, 409);
+    assert.equal(outgoing.length, 0);
+    const attempts = await Promise.all([1, 2].map(() => authenticated("/approve-send", owner, approval)));
+    assert.deepEqual(attempts.map(result => result.status).sort(), [202, 409]);
+    assert.equal(outgoing.length, 1);
+    assert.equal(outgoing[0].to, contact);
+    const status = id => ({ id: "wamid.mock-reply", status: id, biz_opaque_callback_data: outgoing[0].biz_opaque_callback_data });
+    assert.equal((await webhook({ statuses: [status("read")] }, { phone: "701" })).status, 200);
+    const getOutbound = () => db.whatsAppOutbound.findUnique({ where: { sourceMessageId: approval.sourceMessageId } });
+    assert.equal((await getOutbound()).status, "ACCEPTED");
+    assert.equal((await webhook({ statuses: [status("read"), status("delivered")] })).status, 200);
+    assert.equal((await getOutbound()).status, "READ");
     assert.equal((await draft()).status, 200);
     assert.equal(prompts.length, 1);
 
@@ -161,9 +198,33 @@ async function main() {
     assert.equal((await shared.json()).sent, false);
     assert.match(JSON.stringify(prompts.at(-1)), /Kontynuacja Telegram/);
 
+    assert.equal((await telegramUpdate(5, `/watek ${conversationId} Zapamiętaj, że kolor roboczy to błękit`)).status, 200);
+    assert.match(telegramReplies.at(-1).text, /Zapamiętałem/);
+    assert.equal((await webhook({ messages: [message("Jaki kolor zapisałem?")] })).status, 200);
+    assert.equal((await authenticated("/draft-preview", owner, { contactWaId: contact, conversationId })).status, 200);
+    assert.match(JSON.stringify(prompts.at(-1)), /scopedThreadMemories.*kolor roboczy to błękit/);
+
     const stored = await fetch(base + "/api/chat/" + conversationId, { headers: webAuth });
     const turns = (await stored.json()).conversation.messages.filter(row => row.role === "user");
-    assert.deepEqual(turns.map(row => row.metadata?.sharedChannel || "WEB"), ["WEB", "TELEGRAM", "WHATSAPP"]);
+    assert.deepEqual(turns.map(row => row.metadata?.sharedChannel || "WEB"), ["WEB", "TELEGRAM", "WHATSAPP", "TELEGRAM", "WHATSAPP"]);
+    for (const type of ["document", "image", "audio"]) {
+      const inbound = { ...message(""), type, [type]: { id: "123456" } };
+      assert.equal((await webhook({ messages: [inbound] })).status, 200);
+      assert.equal((await authenticated("/draft-preview", other, { contactWaId: contact })).status, 403);
+      assert.equal((await draft()).status, 200);
+      assert.match(JSON.stringify(prompts.at(-1)), type === "audio" ? /Nagrana wiadomość/ : /Treść dokumentu lub zdjęcia/);
+    }
+    const telegramMedia = { update_id: 6, message: {
+      message_id: 6, document: { file_id: "mock-file", file_name: "sample.pdf", file_size: 42 },
+      from: { id: telegramId }, chat: { id: telegramId, type: "private" }
+    } };
+    const mediaHeaders = { "X-Telegram-Bot-Api-Secret-Token": process.env.TELEGRAM_WEBHOOK_SECRET };
+    for (let i = 0; i < 2; i++)
+      assert.equal((await post("/api/telegram/webhook", JSON.stringify(telegramMedia), mediaHeaders)).status, 200);
+    assert.match(JSON.stringify(prompts.at(-1)), /Dokument Telegram/);
+    assert.deepEqual(mediaCalls, ["document", "image", "audio", "telegram-document"]);
+    assert.equal(outgoing.length, 1);
+
     await db.organizationMembership.updateMany({
       where: { userId: owner.id, organizationId: org.id }, data: { status: "REVOKED" }
     });

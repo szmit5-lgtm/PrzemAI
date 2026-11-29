@@ -55,7 +55,7 @@ async function redeemLink(tx, scope, code) {
   }, skipDuplicates: true });
 }
 
-async function prepareDraft(db, scope, userId, message, sharedId = null, chat = require("./ChatService")) {
+async function prepareDraft(db, scope, userId, message, sharedId = null, chat = require("./ChatService"), loadMedia = (...args) => require("./MessagingMediaService").fromWhatsApp(...args)) {
   const { organizationId, phoneNumberId, contactWaId } = scope;
   const organizations = new OrganizationService({ db });
   async function authorize() {
@@ -76,8 +76,12 @@ async function prepareDraft(db, scope, userId, message, sharedId = null, chat = 
       if (!sharedId) await db.chatConversation.createMany({ data: {
         id: conversationId, userId, channel: CHANNEL, title: "WhatsApp"
       }, skipDuplicates: true });
-      const reply = await chat.chat(userId, message.text.slice(0, 12000), conversationId, {
-        organizationId, channel: CHANNEL, requestId: scopedId("wa-", message.externalMessageId), ...(sharedId && { sharedWebThread: true })
+      const { attachment, transcript } = message.metadata?.media
+        ? await loadMedia(message.metadata.media, phoneNumberId) : {};
+      await authorize();
+      const text = transcript || message.text?.trim() || "Przeanalizuj załącznik.";
+      const reply = await chat.chat(userId, text.slice(0, 12000), conversationId, {
+        organizationId, channel: CHANNEL, ...(attachment && { attachment }), requestId: scopedId("wa-", message.externalMessageId), ...(sharedId && { sharedWebThread: true })
       });
       await authorize();
       await db.whatsAppMessage.update({ where: { id: message.id }, data: {

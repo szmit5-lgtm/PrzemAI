@@ -567,6 +567,8 @@ model WhatsAppMessage {
   metadata Json?
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
+  outbound WhatsAppOutbound?
+
   @@index([organizationId, receivedAt])
   @@index([organizationId, contactWaId, receivedAt])
 }
@@ -600,4 +602,15 @@ model OpenAIRequestBudget {
 model OpenAIMonthlyBudget {
   month            DateTime @id @db.Date
   reservedMicroPln BigInt
+}
+
+
+model WhatsAppOutbound {
+  id String @id @default(cuid())
+  sourceMessageId String @unique
+  source WhatsAppMessage @relation(fields: [sourceMessageId], references: [id], onDelete: Cascade)
+  providerId String? @unique
+  status String @default("CLAIMED")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

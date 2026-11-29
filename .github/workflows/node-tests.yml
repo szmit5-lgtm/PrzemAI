@@ -5,6 +5,7 @@ on:
     branches:
       - feature/agent-runtime-finance-mail
       - feature/messaging-natural-chat
+      - feature/messaging-bidirectional-p1
       - release/przemai-p0-integration
   pull_request:
   workflow_dispatch:
@@ -42,7 +43,7 @@ jobs:
       - name: Generate Prisma client
         run: npx prisma generate
       - name: Prepare release browser tests
-        if: contains(fromJSON('["release/przemai-p0-integration","feature/messaging-natural-chat"]'), github.head_ref || github.ref_name)
+        if: contains(fromJSON('["release/przemai-p0-integration","feature/messaging-natural-chat","feature/messaging-bidirectional-p1"]'), github.head_ref || github.ref_name)
         run: |
           npm ci --prefix frontend
           mkdir -p "$RUNNER_TEMP/przemai-e2e"
@@ -53,7 +54,7 @@ jobs:
             echo "NODE_PATH=$RUNNER_TEMP/przemai-e2e/node_modules"
           } >> "$GITHUB_ENV"
       - name: Native Prisma upgrade, rollback and application rehearsal
-        if: contains(fromJSON('["release/przemai-p0-integration","feature/messaging-natural-chat"]'), github.head_ref || github.ref_name)
+        if: contains(fromJSON('["release/przemai-p0-integration","feature/messaging-natural-chat","feature/messaging-bidirectional-p1"]'), github.head_ref || github.ref_name)
         env:
           DATABASE_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/przemai_p0_e2e_ci
           PRZEMAI_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}

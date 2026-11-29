@@ -29,12 +29,12 @@ async function findBinding(db, telegramUserId) {
 async function handleCommand({ update, db = prisma, now = new Date(),
   chat = (...args) => require("./ChatService").chat(...args) }) {
   const msg = update?.message;
-  if (!msg || (typeof msg.text !== "string" && !msg.voice) || msg.chat?.type !== "private" ||
+  if (!msg || (typeof msg.text !== "string" && !msg.voice && !msg.document && !msg.photo?.length) || msg.chat?.type !== "private" ||
       !Number.isSafeInteger(msg.from?.id) || msg.from.id <= 0 || msg.from.is_bot === true ||
       msg.chat?.id !== msg.from.id)
     return null;
-  const telegramUserId = String(msg.from.id), text = typeof msg.text === "string" ? msg.text.trim() : "";
-  if (!text && !msg.voice) return null;
+  const telegramUserId = String(msg.from.id), text = typeof msg.text === "string" ? msg.text.trim() : typeof msg.caption === "string" ? msg.caption.trim() : "";
+  if (!text && !msg.voice && !msg.document && !msg.photo?.length) return null;
   if (text.startsWith("/start ")) {
     const match = /^\/start\s+([0-9a-f]{8}-[0-9a-f-]{27,})$/.exec(text);
     if (!match) return {chatId:msg.chat.id, text:"Nieprawidlowy kod laczenia."};

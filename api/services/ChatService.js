@@ -73,10 +73,14 @@ class ChatService {
         let remembered;
         if (remember) {
             const fact = remember[1].trim();
-            if (organizationId || !settings.memoryEnabled) {
-                remembered = "Pamięć długoterminowa wymaga włączonej pamięci i zakresu osobistego.";
+            if (!settings.memoryEnabled) {
+                remembered = "Pamięć długoterminowa jest wyłączona w ustawieniach.";
             } else if (fact.length > 1200 || redactText(fact, 1200) !== fact) {
                 remembered = "Podaj krótszą informację bez kluczy, haseł i adresów URL.";
+            } else if (organizationId) {
+                await prisma.chatMessage.update({ where: { id: turn.id },
+                    data: { metadata: { ...messageScope, scopedMemory: true, fact } } });
+                remembered = "Zapamiętałem tę informację w tym wątku spółki.";
             } else {
                 await MemoryService.rememberInstruction(userId, fact);
                 remembered = "Zapamiętałem tę informację w Twojej pamięci osobistej.";
@@ -111,7 +115,8 @@ class ChatService {
             tasks,
             history,
             memories,
-            previousMessages
+            previousMessages,
+            scopedMemories
         ] = await Promise.all([
 
             settings.executiveMode && !organizationId
@@ -167,7 +172,17 @@ class ChatService {
                     createdAt: true
                 }
 
-            })
+            }),
+
+            organizationId && settings.memoryEnabled
+                ? prisma.chatMessage.findMany({
+                    where: { conversationId: conversation.id, role: "user", AND: [
+                        { metadata: { path: ["organizationId"], equals: organizationId } },
+                        { metadata: { path: ["scopedMemory"], equals: true } }
+                    ] },
+                    select: { metadata: true }, orderBy: { createdAt: "desc" }, take: 16
+                })
+                : Promise.resolve([])
 
         ]);
 
@@ -200,6 +215,8 @@ class ChatService {
                     settings.aiModel
 
             },
+
+            scopedThreadMemories: scopedMemories.map(row => redactText(row.metadata?.fact, 1200)),
 
             memories: memories
                 .slice(0, 16)

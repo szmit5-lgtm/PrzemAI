@@ -12,6 +12,7 @@ function createHarness(env = { WHATSAPP_APP_SECRET: "test-only-secret",
   const posts = new Map();
   const records = new Map();
   const prisma = {
+    whatsAppOutbound: { updateMany: async () => ({ count: 0 }) },
     organization: { findFirst: async ({ where }) => where.id === "dekonica-id" && where.status === "ACTIVE" ? { id: where.id } : null },
     whatsAppMessage: { createMany: async ({ data }) => {
       if (records.has(data.externalMessageId)) return { count: 0 };
@@ -28,6 +29,7 @@ function createHarness(env = { WHATSAPP_APP_SECRET: "test-only-secret",
     "../middleware/verifyToken": (_req, _res, next) => next(),
     "../services/OrganizationService": {},
     "../services/WhatsAppChatService": { PAIRING: /^Pairing /, linkedUserId: async () => null },
+    "../services/WhatsAppOutboundService": require("../api/services/WhatsAppOutboundService"),
     "../services/WhatsAppPolicy": { evaluateOutbound: () => ({}) }
   };
   vm.runInNewContext(source, {
