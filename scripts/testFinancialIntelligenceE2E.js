@@ -115,7 +115,7 @@ async function main() {
     const monthEnd = new Date(Date.UTC(year,month,0));
     const endpoint = "http://127.0.0.1:"+server.address().port;
     async function request(company,user,path,method="GET",payload) {
-      const response = await fetch(endpoint+"/api/organizations/"+company.id+path,{method,
+      const response = await fetch(endpoint+"/api/organizations/"+company.id+path,{method,signal:AbortSignal.timeout(10000),
         headers:{Authorization:"Bearer "+jwt.sign({id:user.id},process.env.JWT_SECRET),
           "Content-Type":"application/json"},body:payload&&JSON.stringify(payload)});
       return {status:response.status,...await response.json()};
