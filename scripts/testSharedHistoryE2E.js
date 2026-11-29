@@ -22,6 +22,7 @@ async function main() {
   process.env.WHATSAPP_HISTORY_LINK_ENABLED = "true";
   app.use(express.json({ verify: (req, _res, bytes) => { req.rawBody = Buffer.from(bytes); } }));
   app.use("/api/whatsapp", require("../api/routes/whatsappRoutes"));
+  app.use("/api/telegram", require("../api/routes/telegramRoutes"));
   app.use("/api/chat", require("../api/routes/chatRoutes"));
   const server = app.listen(0, "127.0.0.1");
   try {
@@ -44,9 +45,9 @@ async function main() {
       method, headers: { Authorization: "Bearer " + jwt.sign({ id: user.id }, process.env.JWT_SECRET),
         "Content-Type": "application/json" }, body: body && JSON.stringify(body)
     });
-    const webhook = (text, id = "wamid." + randomUUID(), from = contact, key = secret) => {
+    const webhook = (text, id = "wamid." + randomUUID(), from = contact, key = secret, attachment = {}) => {
       const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages",
-        value: { metadata: { phone_number_id: "test-phone" }, messages: [{ id, from, timestamp: String(Math.floor(Date.now() / 1000) - 5), type: "text", text: { body: text } }] }
+        value: { metadata: { phone_number_id: "test-phone" }, messages: [{ id, from, timestamp: String(Math.floor(Date.now() / 1000) - 5), type: "text", text: { body: text }, ...attachment }] }
       }] }] });
       return fetch(base + "/whatsapp/webhook", { method: "POST", headers: {
         "Content-Type": "application/json", "X-Hub-Signature-256": "sha256=" + createHmac("sha256", key).update(body).digest("hex")
@@ -78,10 +79,12 @@ async function main() {
     const telegramUserId = String(Number.parseInt(randomUUID().replace(/-/g, "").slice(0, 7), 16) + 1000);
     await db.history.create({ data: { userId: owner.id, type: "TELEGRAM_LINK", title: "Test",
       filename: "", report: { status: "LINKED", telegramUserId } } });
-    await db.telegramChatSelection.create({ data: { userId: owner.id, telegramUserId, organizationId: org.id } });
+    const selection = { conversationId: thread.id, organizationId: org.id };
+    assert.equal((await authenticated(other, "/telegram/thread", "POST", selection)).status, 403);
+    assert.equal((await authenticated(owner, "/telegram/thread", "POST", selection)).status, 200);
     const telegramId = Number(telegramUserId);
     const reply = await handleCommand({ db, update: { message: {
-      text: "/watek " + thread.id + " Tekst z Telegrama", message_id: 1,
+      text: "Tekst z Telegrama", message_id: 1,
       from: { id: telegramId }, chat: { id: telegramId, type: "private" }
     } }, chat: async (userId, content, id, options) => {
       assert.equal(userId, owner.id);
@@ -107,22 +110,55 @@ async function main() {
       for (const text of ["Tekst z WWW", "Tekst z WhatsApp", "Tekst z Telegrama"]) assert.ok(user.includes(text));
       return "Szkic syntetyczny do akceptacji.";
     };
-    const draftMarkdown = "Przygotuj szkic odpowiedzi na ostatnią wiadomość z WhatsApp w tej rozmowie.";
-    const draftRequest = { message: draftMarkdown, conversationId: thread.id, organizationId: org.id, requestId: randomUUID() };
-    const draft = await authenticated(owner, "/chat", "POST", draftRequest);
+    const route = "/whatsapp/organizations/" + org.id + "/history-draft";
+    const draftRequest = { conversationId: thread.id, turnId: conversation.messages[1].id };
+    const draft = await authenticated(owner, route, "POST", draftRequest);
     assert.equal(draft.status, 200);
-    assert.equal((await draft.json()).answer, "Szkic syntetyczny do akceptacji.");
-    const cached = await authenticated(owner, "/chat", "POST", draftRequest);
-    assert.equal(cached.status, 200);
+    const { data: first } = await draft.json();
+    assert.equal(first.sent, false);
+    const cached = await authenticated(owner, route, "POST", draftRequest);
+    assert.deepEqual((await cached.json()).data, first);
     assert.equal(generationCount, 1);
-    assert.equal((await authenticated(other, "/chat", "POST", draftRequest)).status, 403);
+    assert.equal((await authenticated(other, route, "POST", draftRequest)).status, 403);
+    const readMedia = require("../api/services/WhatsAppMediaService");
+    const actualReadMedia = readMedia.readMedia;
+    const fixtures = [
+      ["document", "application/pdf", "101"],
+      ["image", "image/jpeg", "102"],
+      ["audio", "audio/ogg", "103"]
+    ];
+    const resolved = [];
+    readMedia.readMedia = async media => {
+      const [kind, mime, id] = fixtures.find(entry => entry[2] === media.id);
+      const buffer = Buffer.from((kind === "audio" ? "OggS" : kind === "image" ? "JPEG" : "%PDF") + "-------synthetic");
+      return actualReadMedia(media, {
+        token: "synthetic", fetchRequest: async target => {
+          if (target.startsWith("https://graph.facebook.com/"))
+            return Response.json({ url: "https://lookaside.fbsbx.com/" + id, mime_type: mime, file_size: buffer.length });
+          assert.equal(target, "https://lookaside.fbsbx.com/" + id);
+          return new Response(buffer);
+        },
+        extractor: async file => { resolved.push(kind); return { name: file.originalname, text: "Odczyt " + kind }; },
+        transcriber: { async transcribe() { resolved.push(kind); return "Odczyt " + kind; } }
+      });
+    };
+    for (const [kind, mime_type, id] of fixtures) {
+      const caption = "Zsyntetyzowany temat " + kind;
+      assert.equal((await webhook(null, undefined, contact, secret, { type: kind, [kind]: { id, mime_type, caption } })).status, 200);
+      const latest = await (await authenticated(owner, details, "GET")).json();
+      const turn = latest.conversation.messages.find(item => item.content === caption || item.content === "Załącznik WhatsApp: " + kind);
+      assert.ok(turn);
+      assert.equal((await authenticated(owner, route, "POST", { ...draftRequest, turnId: turn.id })).status, 200);
+    }
+    assert.deepEqual(resolved, ["document", "image", "audio"]);
+    assert.equal(generationCount, 4);
     assert.equal(await db.whatsAppMessage.count({ where: { organizationId: org.id, direction: "OUTBOUND" } }), 0);
     assert.equal((await authenticated(owner, link, "DELETE", request)).status, 200);
     assert.equal(await isLinked(owner), false);
     assert.equal((await webhook("Tekst z WhatsApp", delivery)).status, 200);
     assert.equal((await webhook("Po odłączeniu")).status, 200);
     assert.equal(await db.whatsAppMessage.count({ where: { organizationId: org.id } }), 2);
-    assert.equal(await db.chatMessage.count({ where: { conversationId: thread.id } }), 5);
+    assert.equal(await db.chatMessage.count({ where: { conversationId: thread.id } }), 10);
     console.log("Shared history E2E: signed provider identity, scopes, shared-context draft and replay, revocation, no sends");
   } finally {
     await new Promise(resolve => server.close(resolve));

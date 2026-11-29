@@ -5,6 +5,7 @@ const prisma = require("../../lib/prisma");
 const verifyToken = require("../middleware/verifyToken");
 const { evaluateOutbound } = require("../services/WhatsAppPolicy");
 const { whatsAppContent, publicAttachment, draftForMessage } = require("../services/WhatsAppInboundService");
+const { mediaReference } = require("../services/WhatsAppMediaService");
 const historyLink = require("../services/WhatsAppHistoryLinkService");
 const router = express.Router();
 
@@ -80,12 +81,13 @@ router.post("/webhook", async (req, res) => {
       const timestamp = Number(message.timestamp);
       const receivedAt = Number.isSafeInteger(timestamp) && timestamp > 0 &&
         timestamp < 4102444800 ? new Date(timestamp * 1000) : new Date();
-      if (type === "text") {
-        const text = message.text?.body;
+      const media = mediaReference(message);
+      if (type === "text" || media) {
+        const text = type === "text" ? message.text?.body : content.text || "Załącznik WhatsApp: " + media.kind;
         if (process.env.WHATSAPP_HISTORY_LINK_ENABLED === "true") {
           if (await historyLink.mirror({ db: prisma, organizationId, phoneNumberId, contact: message.from,
-            messageId: message.id, text, receivedAt })) continue;
-        } else if (historyLink.isPairingText(text)) continue;
+            messageId: message.id, text, media, receivedAt })) continue;
+        } else if (type === "text" && historyLink.isPairingText(text)) continue;
       }
       try {
         await prisma.whatsAppMessage.create({
@@ -128,6 +130,21 @@ router.post("/organizations/:organizationId/history-link/status", verifyToken, a
     const data = await historyLink.status({ db: prisma, userId: req.user.id, organizationId: req.params.organizationId,
       phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID, conversationId: req.body?.conversationId,
       contact: req.body?.contact });
+    return res.json({ success: true, data });
+  } catch {
+    return res.sendStatus(503);
+  }
+});
+
+router.post("/organizations/:organizationId/history-draft", verifyToken, async (req, res) => {
+  if (process.env.WHATSAPP_HISTORY_LINK_ENABLED !== "true" || !configuredHistoryOrg(req)) return res.sendStatus(404);
+  try {
+    const data = await historyLink.draft({ db: prisma, chat: require("../services/ChatService"),
+      userId: req.user.id, organizationId: req.params.organizationId, phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID,
+      conversationId: req.body?.conversationId, turnId: req.body?.turnId });
+    if (!data) return res.sendStatus(403);
+    if (data.unavailable) return res.status(409).json({ success: false,
+      error: "Szkic jest w toku lub nie udało się go przygotować. Sprawdź dostępność AI i załącznika." });
     return res.json({ success: true, data });
   } catch {
     return res.sendStatus(503);

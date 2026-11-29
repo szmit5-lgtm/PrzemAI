@@ -590,6 +590,7 @@ model TelegramChatSelection {
   userId String
   telegramUserId String
   organizationId String?
+  conversationId String?
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, telegramUserId])

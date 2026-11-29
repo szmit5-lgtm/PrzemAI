@@ -39,7 +39,7 @@ async function companyCommand({ db, organizations, userId, selectionKey, argumen
   await db.telegramChatSelection.upsert({
     where: { userId_telegramUserId: selectionKey },
     create: { ...selectionKey, organizationId },
-    update: { organizationId }
+    update: { organizationId, conversationId: null }
   });
   return organizationId ? `Wybrano spółkę: ${argument}.` : "Wybrano zakres prywatny.";
 }
@@ -72,9 +72,15 @@ async function handleChat({ db, msg, text, userId, telegramUserId, isStillLinked
 
   const getSelection = () => db.telegramChatSelection.findUnique({
     where: { userId_telegramUserId: selectionKey },
-    select: { organizationId: true }
+    select: { organizationId: true, conversationId: true }
   });
-  const organizationId = (await getSelection())?.organizationId ?? null;
+  const selection = await getSelection();
+  const organizationId = selection?.organizationId ?? null;
+  async function sameSelection() {
+    const current = await getSelection();
+    return (current?.organizationId ?? null) === organizationId &&
+      (current?.conversationId ?? null) === (selection?.conversationId ?? null);
+  }
   if (!await hasAccess(organizations, userId, organizationId)) return NO_ACCESS;
 
   // Each account/scope gets its own shared-backend conversation. ChatService
@@ -84,20 +90,22 @@ async function handleChat({ db, msg, text, userId, telegramUserId, isStillLinked
   if (text.startsWith("/watek") && !shared) return "Użyj /watek <ID rozmowy WWW> <wiadomość>.";
   const personalId = "telegram-" + createHash("sha256")
     .update(JSON.stringify([userId, telegramUserId, organizationId])).digest("hex");
-  const id = shared ? shared[1] : personalId;
-  if (shared) {
+  const sharedId = shared?.[1] || selection?.conversationId;
+  const id = sharedId || personalId;
+  if (sharedId) {
+    const scope = organizationId || require("@prisma/client").Prisma.AnyNull;
     const thread = await db.chatConversation.findFirst({
       where: { id, userId, channel: "WEB", archivedAt: null },
-      select: { messages: { where: { role: "user" }, take: 1, orderBy: { createdAt: "desc" }, select: { metadata: true } } }
+      select: { messages: { where: { role: "user", ...(!shared && { metadata: { path: ["organizationId"], equals: scope } }) }, take: 1, orderBy: { createdAt: "desc" }, select: { metadata: true } } }
     });
-    if (!thread || (thread.messages[0]?.metadata?.organizationId ?? null) !== organizationId)
+    if (!thread?.messages.length || (thread.messages[0]?.metadata?.organizationId ?? null) !== organizationId)
       return "Nie znaleziono rozmowy WWW w wybranym zakresie.";
   }
 
   let attachment = null;
   if (!text && (msg.voice || msg.document || (Array.isArray(msg.photo) && msg.photo.length))) {
     const stillAuthorized = async () => await isStillLinked() &&
-      ((await getSelection())?.organizationId ?? null) === organizationId &&
+      await sameSelection() &&
       await hasAccess(organizations, userId, organizationId);
     if (!await stillAuthorized()) return null;
     try {
@@ -114,21 +122,22 @@ async function handleChat({ db, msg, text, userId, telegramUserId, isStillLinked
     }
     if (typeof text !== "string" || !text.trim() || !await stillAuthorized()) return null;
   }
-  if (!shared) await db.chatConversation.createMany({
+  if (!await isStillLinked() || !await sameSelection() || !await hasAccess(organizations, userId, organizationId)) return null;
+  if (!sharedId) await db.chatConversation.createMany({
     data: { id, userId, channel, title: "Telegram" }, skipDuplicates: true
   });
   const requestId = `telegram-${telegramUserId}-${msg.message_id}`;
   let result;
   try {
     result = await chat(userId, shared ? shared[2] : text, id,
-      { organizationId, channel, requestId, ...(attachment && { attachment }), ...(shared && { sharedWebThread: true }) });
+      { organizationId, channel, requestId, ...(attachment && { attachment }), ...(sharedId && { sharedWebThread: true }) });
   } catch (error) {
     console.error("[TelegramChat] Shared chat failed", error?.name || "Error");
     return CHAT_ERROR;
   }
 
   // Authorization can change while the model or General Agent is running.
-  if (!await isStillLinked() || ((await getSelection())?.organizationId ?? null) !== organizationId)
+  if (!await isStillLinked() || !await sameSelection())
     return null;
   if (!await hasAccess(organizations, userId, organizationId)) return NO_ACCESS;
   return result.answer?.trim() || CHAT_ERROR;

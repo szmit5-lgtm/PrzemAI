@@ -1,7 +1,7 @@
 "use strict";
 const express = require("express");
 const verifyToken = require("../middleware/verifyToken");
-const {accountStatus,createLink,handleCommand,sendTelegramMessage,validWebhookSecret} =
+const {accountStatus,selectWebThread,createLink,handleCommand,sendTelegramMessage,validWebhookSecret} =
   require("../services/TelegramBridgeService");
 const router=express.Router();
 
@@ -27,6 +27,16 @@ router.get("/status", verifyToken, async (req, res) => {
     return res.json({ success: true, data });
   } catch {
     return res.status(503).json({ success: false, error: "Diagnostyka Telegrama jest chwilowo niedostępna." });
+  }
+});
+router.post("/thread", verifyToken, async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const allowed = await selectWebThread({ userId: req.user.id, conversationId: req.body?.conversationId,
+      organizationId: req.body?.organizationId ?? null });
+    return allowed ? res.json({ success: true }) : res.sendStatus(403);
+  } catch {
+    return res.sendStatus(503);
   }
 });
 router.post("/link-code",verifyToken,async(req,res)=>{

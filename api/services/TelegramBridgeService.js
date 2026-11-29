@@ -47,6 +47,31 @@ async function accountStatus({ userId, env = process.env, db = prisma }) {
     linked: current?.userId === userId && current?.report?.status === "LINKED"
   };
 }
+async function selectWebThread({ db = prisma, userId, conversationId, organizationId }) {
+  if (typeof conversationId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(conversationId) ||
+      (organizationId !== null && (typeof organizationId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(organizationId)))) return false;
+  const recent = await db.history.findFirst({
+    where: { userId, type: LINK_TYPE, report: { path: ["status"], equals: "LINKED" } },
+    select: { report: true }, orderBy: { updatedAt: "desc" }
+  });
+  const telegramUserId = recent?.report?.telegramUserId;
+  if (typeof telegramUserId !== "string" || !/^\d{1,16}$/.test(telegramUserId)) return false;
+  const binding = await findBinding(db, telegramUserId);
+  if (binding?.userId !== userId || binding.report?.status !== "LINKED") return false;
+  if (organizationId && !await db.organizationMembership.findFirst({
+    where: { organizationId, userId, status: "ACTIVE", organization: { status: "ACTIVE" } }
+  })) return false;
+  const scope = organizationId || require("@prisma/client").Prisma.AnyNull;
+  const thread = await db.chatConversation.findFirst({ where: {
+    id: conversationId, userId, channel: "WEB", archivedAt: null,
+    messages: { some: { role: "user", metadata: { path: ["organizationId"], equals: scope } } }
+  }, select: { id: true } });
+  if (!thread) return false;
+  const key = { userId, telegramUserId };
+  await db.telegramChatSelection.upsert({ where: { userId_telegramUserId: key },
+    create: { ...key, organizationId, conversationId }, update: { organizationId, conversationId } });
+  return true;
+}
 async function handleCommand({ update, db = prisma, now = new Date(),
   chat = (...args) => require("./ChatService").chat(...args), transcribe, extractDocument, extractPhoto }) {
   const msg = update?.message;
@@ -176,4 +201,4 @@ function validWebhookSecret(received, expected=process.env.TELEGRAM_WEBHOOK_SECR
   const a=Buffer.from(received),b=Buffer.from(expected);
   return a.length===b.length && crypto.timingSafeEqual(a,b);
 }
-module.exports={accountStatus,createLink,handleCommand,sendTelegramMessage,validWebhookSecret};
+module.exports={accountStatus,selectWebThread,createLink,handleCommand,sendTelegramMessage,validWebhookSecret};

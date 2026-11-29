@@ -16,7 +16,7 @@ import {
 } from "@/lib/chatDashboardPayload";
 import {
   sendChatMessage,getConversations,getConversation,deleteConversation,transcribeVoice,getOrganizations,
-  sendChatAttachment,downloadChatReport,sendChatReportToTelegram,getInvestmentPanel
+  prepareWhatsAppDraft,selectTelegramThread,sendChatAttachment,downloadChatReport,sendChatReportToTelegram,getInvestmentPanel
 } from "@/lib/api";
 import {combineVoiceText,shouldSubmitVoiceTurn} from "@/lib/voiceInputPayload";
 
@@ -31,6 +31,7 @@ const starters=[
 ];
 export default function ChatPage(){
  const [conversations,setConversations]=useState([]);
+ const [draftPending,setDraftPending]=useState("");
  const [activeConversationId,setActiveConversationId]=useState(null);
  const [messages,setMessages]=useState([welcomeMessage]);
  const [message,setMessage]=useState("");
@@ -272,8 +273,8 @@ export default function ChatPage(){
    setError("");
    setSidebarOpen(false);
  }
- async function openConversation(id){
-   if(loadingRef.current||loadingConversation||id===activeConversationId)return;
+ async function openConversation(id, refresh = false){
+   if(loadingRef.current||loadingConversation||(!refresh&&id===activeConversationId))return;
    cancelListening();
    window.speechSynthesis?.cancel();
    setLoadingConversation(true);
@@ -285,10 +286,10 @@ export default function ChatPage(){
      setReportStatus("");
      setSharedId(false);
      const lastScope=result.messages.findLast(item=>item.role==="user")?.metadata?.organizationId;
-     setOrganizationId(lastScope||"");
+     if (!refresh) setOrganizationId(lastScope||"");
      setMessages(result.messages?.length?result.messages.map(m=>({
        id:m.id,role:m.role,content:m.content,pending:Boolean(m.metadata?.pending),
-       restricted:Boolean(m.metadata?.restricted), organizationId:m.metadata?.organizationId, origin:m.metadata?.origin, sources:m.metadata?.sources
+       restricted:Boolean(m.metadata?.restricted), organizationId:m.metadata?.organizationId, origin:m.metadata?.origin, draftAvailable:m.metadata?.draftAvailable, sources:m.metadata?.sources
      })):[welcomeMessage]);
      setSidebarOpen(false);
    }catch(err){setError(err?.message||"Nie udało się otworzyć rozmowy.");}
@@ -437,7 +438,7 @@ export default function ChatPage(){
      if(!listening)send();
    }
  }
- const busy=loading||loadingConversation||transcribing;
+ const busy=loading||loadingConversation||transcribing||Boolean(draftPending);
  const voiceReady=voiceSupported&&!busy;
  const displayTitle=conversations.find(c=>c.id===activeConversationId)?.title;
  return <main className="h-[calc(100dvh-82px-env(safe-area-inset-bottom))] min-h-[320px] min-w-0 overflow-hidden bg-[#080e20] text-slate-100 lg:h-auto lg:min-h-screen lg:overflow-x-clip">
@@ -537,6 +538,17 @@ export default function ChatPage(){
          <div className={"max-w-[min(95%,850px)] min-w-0 break-words whitespace-pre-wrap rounded-2xl border px-4 py-3 text-sm leading-7 sm:px-5 "+(item.role==="user"?"border-blue-400/20 bg-[#244b9e] text-white":"border-white/10 bg-[#18243f] text-slate-100")}>
           {item.origin==="WHATSAPP"&&<span className="mb-1 block text-xs font-semibold text-blue-100">WhatsApp</span>}
           {item.content}
+          {item.origin==="WHATSAPP" && item.draftAvailable && !item.restricted && selectedScope && item.organizationId===selectedScope &&
+           <button type="button" disabled={busy || Boolean(draftPending)} className="mt-2 block text-xs font-semibold text-emerald-200 disabled:opacity-40"
+            onClick={async () => {
+              setDraftPending(item.id);
+              setError("");
+              try {
+                await prepareWhatsAppDraft(selectedScope, activeConversationId, item.id);
+                await openConversation(activeConversationId, true);
+              } catch (error) { setError(error.message); }
+              finally { setDraftPending(""); }
+            }}>{draftPending===item.id ? "Przygotowuję szkic…" : "Przygotuj szkic odpowiedzi WhatsApp"}</button>}
           {Array.isArray(item.sources) && item.sources.length > 0 && !item.restricted && (
             <ul aria-label="Źródła danych" className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
               {item.sources.filter(source => source && typeof source.label === "string" &&
@@ -564,12 +576,6 @@ export default function ChatPage(){
      </div>
      <div className="min-w-0 shrink-0 border-t border-white/10 bg-[#101a33] px-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] pt-3 sm:px-6 sm:pb-4 sm:pt-4">
       <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
-       {messages.some(item=>item.origin==="WHATSAPP"&&item.organizationId===organizationId)&&
-        <button type="button" disabled={busy||Boolean(message.trim())}
-         onClick={()=>setMessage("Przygotuj szkic odpowiedzi na ostatnią wiadomość z WhatsApp w tej rozmowie. Uwzględnij kontekst rozmowy i pozostaw odpowiedź do mojej akceptacji.")}
-         className="min-h-11 rounded-xl border border-emerald-400/30 px-3 text-sm text-emerald-100 disabled:opacity-40">
-         Szkic odpowiedzi WhatsApp
-        </button>}
        <button type="button" aria-pressed={voiceMode} onClick={startVoiceMode}
         disabled={!voiceSupported||busy}
         className={"inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-bold disabled:opacity-40 sm:flex-none "+(voiceMode
@@ -600,8 +606,13 @@ export default function ChatPage(){
        </div>}
       {activeConversationId && <details className="text-xs text-slate-300">
        <summary className="cursor-pointer text-violet-200">Kontynuuj w Telegramie</summary>
-       <p className="mt-2">Na powiązanym koncie wybierz ten sam zakres i użyj polecenia z własną wiadomością.</p>
-       <code className="block select-all break-all">{"/watek " + activeConversationId + " Twoja wiadomość"}</code>
+       <button type="button" disabled={busy} className="mt-2 text-violet-200"
+        onClick={async () => {
+          try {
+            await selectTelegramThread(activeConversationId, selectedScope);
+            setReportStatus("Następna wiadomość z powiązanego Telegrama trafi do tej rozmowy.");
+          } catch (error) { setReportStatus(error.message); }
+        }}>Ustaw tę rozmowę dla Telegrama</button>
       </details>}
       {selectedScope && activeConversationId &&
        <WhatsAppHistoryLink key={selectedScope + ":" + activeConversationId}

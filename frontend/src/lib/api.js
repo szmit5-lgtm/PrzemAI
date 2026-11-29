@@ -851,3 +851,14 @@ export function updateOwnerBriefingSchedule(time) {
         body: JSON.stringify({ time })
     });
 }
+
+export function selectTelegramThread(conversationId, organizationId) {
+    return request("/api/telegram/thread", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId, organizationId: organizationId || null }) });
+}
+
+export function prepareWhatsAppDraft(organizationId, conversationId, turnId) {
+    return request("/api/whatsapp/organizations/" + encodeURIComponent(organizationId) + "/history-draft", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversationId, turnId })
+    });
+}
