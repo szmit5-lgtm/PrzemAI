@@ -10,6 +10,20 @@ const GeneralAgentService = require("./GeneralAgentService");
 const { OrganizationService } = require("./OrganizationService");
 const { redactText, documentReport } = require("../../lib/aiContext");
 
+const { normalize } = require("./InvestmentContextService");
+
+async function inferOrganization(userId, message) {
+    const text = " " + normalize(message) + " ";
+    if (!/\b(finans\w*|sald\w*|ksef|faktur\w*|inwestyc\w*|dokument\w*|zadan\w*)\b/.test(text)) return null;
+    const companies = await new OrganizationService().companies(userId);
+    const matches = companies.filter(company => [company.name, company.displayName, company.slug].some(label => {
+        const name = normalize(label);
+        return name.length >= 4 && [name, name.replace(/ca$/, "ki"), name.replace(/a$/, "y")]
+            .some(variant => text.includes(" " + variant + " "));
+    }));
+    return matches.length === 1 ? matches[0].id : null;
+}
+
 function requestIdentifier(userId, requestId, channel) {
     const scope = channel === "WEB" ? [userId, requestId] : [userId, requestId, channel];
     return createHash("sha256").update(JSON.stringify(scope)).digest("hex");
@@ -32,6 +46,8 @@ class ChatService {
 
         const routine = routineOnly && channel === "WHATSAPP" && !attachment ? routineReply(message) : null;
         if (routineOnly && !routine) throw new Error("Unsupported automatic reply");
+        if (!organizationId && channel === "WEB" && !sharedWebThread && !attachment)
+            organizationId = await inferOrganization(userId, message);
         if (sharedWebThread) await this.assertSharedWebThread(userId, conversationId, organizationId);
         else if (organizationId) await new OrganizationService().membership(userId, organizationId);
         const storageChannel = sharedWebThread ? "WEB" : channel;

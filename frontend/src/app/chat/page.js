@@ -83,7 +83,12 @@ export default function ChatPage(){
  useEffect(()=>{
    let active=true;
    getOrganizations().then(result=>{
-     if(active&&Array.isArray(result?.data))setOrganizations(result.data.filter(org=>org.status==="ACTIVE"));
+     if(active&&Array.isArray(result?.data)){
+       const companies=result.data.filter(org=>org.status==="ACTIVE");
+       setOrganizations(companies);
+       const remembered=localStorage.getItem("przemai-active-organization");
+       if(companies.some(org=>org.id===remembered))setOrganizationId(current=>current||remembered);
+     }
    }).catch(()=>{});
    return ()=>{active=false;};
  },[]);
@@ -402,9 +407,12 @@ export default function ChatPage(){
      setAttachment(null);
      pendingRequestRef.current=null;
      setActiveConversationId(result.conversationId);
+     const responseScope=result.message?.metadata?.organizationId;
+     const confirmedScope=organizations.some(org=>org.id===responseScope)?responseScope:selectedScope;
+     if(confirmedScope!==selectedScope)setOrganizationId(confirmedScope);
      setMessages(current=>[...current,{
        id:result.message?.id||"answer-"+Date.now(),role:"assistant",content:result.answer,pending:Boolean(result.pending),
-       organizationId:selectedScope
+       organizationId:confirmedScope
      }]);
      readAnswer(result.answer);
      await loadConversations();

@@ -28,28 +28,7 @@ router.use("/:id/bank/files", verifyToken, organizationBankFileRoutes);
 
 router.get("/:id/bank/summary", verifyToken, async (req,res)=>{
  try{
-  const membership=await prisma.organizationMembership.findFirst({
-   where:{userId:req.user.id,organizationId:req.params.id,status:"ACTIVE",
-    organization:{status:"ACTIVE"}},
-   select:{role:true,financeAccess:true}
-  });
-  if(!membership)return res.status(403).json({success:false,error:"Brak dostępu do firmy."});
-  if(membership.role!=="OWNER"&&!membership.financeAccess)
-   return res.status(403).json({success:false,error:"Nie masz dostępu do finansów tej firmy."});
-  const accounts=await prisma.bankAccount.findMany({
-   where:{organizationId:req.params.id},
-   select:{id:true,label:true,accountType:true,currency:true,iban:true,
-    statements:{where:{closingBalance:{not:null}},
-     orderBy:[{periodEnd:"desc"},{importedAt:"desc"}],take:1,
-     select:{closingBalance:true,periodEnd:true,statementNumber:true}}}
-  });
-  return res.json({success:true,data:{accounts:accounts.map(a=>({
-   id:a.id,label:a.label,accountType:a.accountType,currency:a.currency,
-   ibanSuffix:a.iban.slice(-4),
-   balance:a.statements[0]?.closingBalance?.toString()??null,
-   balanceDate:a.statements[0]?.periodEnd??null,
-   statementNumber:a.statements[0]?.statementNumber??null
-  }))}});
+  return res.json({success:true,data:await bankAccess.summary(req.user.id,req.params.id)});
  }catch(error){
   const code=error instanceof OrganizationError?error.status||403:500;
   return res.status(code).json({success:false,error:code===500?"Nie udało się pobrać sald.":error.message});

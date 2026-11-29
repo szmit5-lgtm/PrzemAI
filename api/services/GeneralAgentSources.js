@@ -2,7 +2,7 @@
 
 const { OrganizationService } = require("./OrganizationService");
 const { OrganizationFinanceService } = require("./OrganizationFinanceService");
-const { visibleInvestmentWhere } = require("./OrganizationInvestmentService");
+const { OrganizationInvestmentService, visibleInvestmentWhere } = require("./OrganizationInvestmentService");
 const { normalize } = require("./InvestmentContextService");
 const { extractAttachment, MAX_FILE } = require("./ChatAttachmentService");
 const { redactText, documentReport } = require("../../lib/aiContext");
@@ -23,6 +23,7 @@ class GeneralAgentSources {
   constructor(db) {
     this.db = db;
     this.organizations = new OrganizationService({ db });
+    this.investments = new OrganizationInvestmentService({ db, orgService: this.organizations });
     this.finance = new OrganizationFinanceService({ db, orgService: this.organizations });
     this.bankAccess = new OrganizationBankAccessService({ db, organizationService: this.organizations });
     this.bank = new OrganizationBankMonthlyService({ db, access: this.bankAccess });
@@ -79,10 +80,13 @@ class GeneralAgentSources {
       const periodText = reference ? text.replace(reference, "") : text;
       const years = [...new Set(periodText.match(/\b(?:20[2-9][0-9]|2100)\b/g) || [])].map(Number);
       const year = years.length === 1 ? years[0] : undefined;
-      const [invoiceTotals, page] = access.invoices ? await Promise.all([
+      const [invoiceTotals, page, dashboard] = access.invoices ? await Promise.all([
         this.finance.agentTotals(userId, organizationId, year),
-        this.finance.documents(userId, organizationId, { limit: 25, year, reference })
-      ]) : [[], { items: [], hasMore: false }];
+        this.finance.documents(userId, organizationId, { limit: 25, year, reference }),
+        !year && !reference ? this.finance.summary(userId, organizationId) : null
+      ]) : [[], { items: [], hasMore: false }, null];
+      const bankBalances = access.bank ? (await this.bankAccess.summary(userId, organizationId)).accounts
+        .map(({ label, currency, balance, balanceDate }) => ({ account: redactText(label, 120), currency, balance, balanceDate })) : [];
       const bankPeriods = [];
       if (access.bank) try {
         for (const bankYear of years.length ? years.slice(0, 5) : [new Date().getUTCFullYear()]) {
@@ -98,13 +102,19 @@ class GeneralAgentSources {
         if (![403, 404, 413].includes(error.status)) throw error;
       }
       return {
-        financialSources: { invoices: access.invoices, bank: bankPeriods.length > 0 },
+        financialSources: { invoices: access.invoices, bank: bankBalances.length > 0 || bankPeriods.length > 0 },
         coverage: "Sumy obejmują wszystkie zapisane faktury KSeF w podanym zakresie, według daty wystawienia. " +
           "Kwoty zawierają korekty ze znakiem z KSeF. Pola missing wskazują kwoty nieznane. " +
           "Szczegóły faktur to maksymalnie 25 pozycji. Raport bankowy obejmuje wyłącznie zaimportowane operacje i potwierdzone salda. " +
           "Dane bankowe dotyczą lat jawnie wskazanych w pytaniu (maksymalnie pięciu) lub bieżącego roku. Brak okresu bankowego oznacza brak danych w kontekście. " +
           (access.invoices ? "" : "Faktury KSeF są poza dostępnym zakresem."),
         invoiceTotals,
+        ...(dashboard && { dashboardTotals: dashboard.amounts, invoiceCount: dashboard.count, ksefLastRunAt: dashboard.sync.lastRunAt }),
+        bankBalances,
+        sources: [
+          ...(access.invoices ? ["KSeF spółki — faktury według dat wystawienia"] : []),
+          ...(access.bank ? ["Bank spółki — saldo z ostatniego zapisanego wyciągu"] : [])
+        ],
         bankPeriods,
         hasMore: page.hasMore,
         invoices: page.items.map(row => ({
@@ -117,15 +127,31 @@ class GeneralAgentSources {
     }
     if (!await this.authorize(scope)) return null;
     if (agentKey === "investment") {
-      const member = await this.organizations.membership(userId, organizationId);
-      const investments = await this.db.organizationInvestment.findMany({
-        where: visibleInvestmentWhere(member, userId, organizationId), orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 30,
-        select: { id: true, name: true, status: true, progress: true, description: true }
+      const { items } = await this.investments.list(userId, organizationId);
+      const terms = normalize(instruction).split(" ");
+      const matches = items.filter(row => normalize(row.name).split(" ")
+        .some(word => word.length >= 5 && terms.some(term => term.startsWith(word.slice(0, Math.max(5, word.length - 2))))));
+      const investments = (matches.length ? matches : items).slice(0, 30);
+      const investmentIds = investments.map(row => row.id);
+      const tasks = await this.db.task.findMany({
+        where: { source: "COMPANY", metadata: { path: ["organizationId"], equals: organizationId },
+          OR: [{ investmentId: null, investmentScoped: false }, { investmentId: { in: investmentIds } }] },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 30,
+        select: { title: true, status: true, investmentId: true, dueDate: true, updatedAt: true, completedAt: true, metadata: true }
       });
-      return { investmentIds: investments.map(row => row.id), investments: investments.map(row => ({
-        name: redactText(row.name, 160), status: redactText(row.status, 40), progress: row.progress,
-        description: redactText(row.description, 800)
-      })) };
+      return { investmentIds, sources: ["Rejestr inwestycji i zadania spółki"],
+        investments: investments.map(row => ({
+          name: redactText(row.name, 160), status: redactText(row.status, 40), progress: row.progress,
+          description: redactText(row.description, 800), updatedAt: row.updatedAt
+        })),
+        tasks: tasks.map(row => ({
+          title: redactText(row.title, 160), status: row.status, dueDate: row.dueDate,
+          updatedAt: row.updatedAt, completedAt: row.completedAt,
+          investment: investments.find(item => item.id === row.investmentId)?.name,
+          ...(row.status === "DONE" && typeof row.metadata?.result === "string" &&
+            { result: redactText(row.metadata.result, 1000) })
+        }))
+      };
     }
     if (!organizationId) {
       const rows = await this.db.history.findMany({
@@ -139,16 +165,16 @@ class GeneralAgentSources {
     }
     const rows = await this.db.organizationDocument.findMany({
       where: { organizationId }, take: 60, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, name: true, contentType: true, size: true }
+      select: { id: true, name: true, contentType: true, size: true, createdAt: true }
     });
     const selected = rankDocuments(rows, instruction, "name");
     const documents = await Promise.all(selected.map(async row => {
       const title = redactText(row.name, 200);
-      if (row.size > MAX_FILE) return { title, availableText: false };
+      if (row.size > MAX_FILE) return { title, createdAt: row.createdAt, availableText: false };
       const file = await this.db.organizationDocument.findFirst({
         where: { id: row.id, organizationId }, select: { content: true }
       });
-      if (!file) return { title, availableText: false };
+      if (!file) return { title, createdAt: row.createdAt, availableText: false };
       const bytes = Buffer.from(file.content);
       try {
         let text = "";
@@ -158,12 +184,12 @@ class GeneralAgentSources {
           const originalname = row.contentType === "application/pdf" ? "source.pdf" : "source.docx";
           text = (await extractAttachment({ originalname, buffer: bytes })).text;
         }
-        return { title, text: redactText(text, 3000), availableText: Boolean(text.trim()) };
+        return { title, createdAt: row.createdAt, text: redactText(text, 3000), availableText: Boolean(text.trim()) };
       } catch {
-        return { title, availableText: false };
+        return { title, createdAt: row.createdAt, availableText: false };
       }
     }));
-    return { documents };
+    return { documents, sources: ["Dokumenty spółki — data zapisu"] };
   }
 }
 

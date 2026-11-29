@@ -62,11 +62,12 @@ async function dispatchPlan({ userId, payload, db = prisma, general = null }) {
     }
     const assigned = [];
     for (const { agentKey, instruction } of plan.assignments) {
-      const agent = await tx.agent.findFirst({
+      const scopedRead = Boolean(general?.organizationId);
+      const agent = scopedRead ? null : await tx.agent.findFirst({
         where: { userId, key: agentKey, enabled: true },
         select: { id: true }
       });
-      if (!agent) throw new Error("Agent " + agentKey + " jest wyłączony lub niedostępny.");
+      if (!scopedRead && !agent) throw new Error("Agent " + agentKey + " jest wyłączony lub niedostępny.");
       const task = await tx.task.create({
         data: {
           userId, source: general ? GENERAL_SOURCE : "AGENT", priority: "MEDIUM", status: "TODO",

@@ -146,6 +146,7 @@ test("saved sources enforce company membership and project only content fields",
       return [{ id: "project-1", name: "Inwestycja", status: "ACTIVE", progress: 10,
         description: "Authorization: Bearer privateToken", assignedUserIds: ["hidden-id"] }];
     } },
+    task: { findMany: async () => [] },
     history: { findMany: async query => {
       historyQueries.push(query);
       return [{ title: "Umowa", report: { summary: "Kluczowe terminy", token: "hidden-token" } }];
@@ -204,6 +205,7 @@ test("financial context reuses KSeF permissions and excludes authorization and r
     } }
   };
   const sources = new GeneralAgentSources(db);
+  sources.finance.summary = async () => ({ amounts: [], count: 1, sync: {} });
   const scope = { userId: "member", organizationId: "company", agentKey: "financial" };
   assert.equal(await sources.load(scope, "Faktury"), null);
   assert.equal(recordsRead, 0);
@@ -250,6 +252,7 @@ test("finance can use company banking without KSeF and a bank-derived result res
     if (!bankAllowed) throw Object.assign(new Error(), { status: 403 });
     return { role: "OWNER" };
   };
+  sources.bankAccess.summary = async () => ({ accounts: [] });
   sources.bank.report = async (_userId, org, year) => {
     assert.equal(org, "company-a");
     assert.equal(year, 2026);

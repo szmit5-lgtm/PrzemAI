@@ -85,6 +85,7 @@ jobs:
             timeout 180 bash scripts/testNativePrismaRollback.sh &&
             node scripts/testReleaseIntegrationE2E.js &&
             node scripts/testGeneralAgentE2E.js &&
+            node scripts/testGeneralAgentDashboardE2E.js &&
             node scripts/testTelegramChatE2E.js &&
             node scripts/testWhatsAppChatE2E.js &&
             node scripts/testFinancialAgentE2E.js

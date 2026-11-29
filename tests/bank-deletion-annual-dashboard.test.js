@@ -142,7 +142,9 @@ test("main dashboard displays balance cards after explicit company selection",()
  assert.match(widget,/Rachunek VAT/);
  assert.match(widget,/Rachunek bieżący/);
  assert.match(widget,/new Set\(days\)\.size!==1/);
- assert.match(routes,/statements:\{where:\{closingBalance:\{not:null\}\}/);
+ const bankAccess=fs.readFileSync(path.join(__dirname,"../api/services/OrganizationBankAccessService.js"),"utf8");
+ assert.match(routes,/bankAccess\.summary\(req\.user\.id,\s*req\.params\.id\)/);
+ assert.match(bankAccess,/where: \{ closingBalance: \{ not: null \} \}/);
  assert.match(bankPage,/deleteOrganizationBankFile\(id,item\.id\)/);
  assert.match(bankPage,/window\.confirm\(warning\)/);
 });
