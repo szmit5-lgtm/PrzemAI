@@ -83,6 +83,7 @@ CREATE TABLE "_prisma_migrations" (
 );
 SQL
 candidate=2eabd1abf537fb27fdbf9fbf83f0bbe4d4f23eaf
+git ls-tree -r --name-only "$candidate" prisma/migrations | grep '/migration.sql$' > "$sandbox/migrations"
 while read -r file; do
   migration=$(basename "$(dirname "$file")")
   git show "$candidate:$file" > "$sandbox/migration.sql"
@@ -90,7 +91,7 @@ while read -r file; do
   checksum=$(sha256sum "$sandbox/migration.sql" | cut -d' ' -f1)
   sql -c "INSERT INTO \"_prisma_migrations\" VALUES (gen_random_uuid()::text, '$checksum', now(), '$migration');" </dev/null
   [[ "$migration" == 20261113225000_whatsapp_messages ]] && break
-done < <(git ls-tree -r --name-only "$candidate" prisma/migrations | rg '/migration.sql$')
+done < "$sandbox/migrations"
 sql -c "INSERT INTO \"Organization\" (id, name, slug, \"updatedAt\") VALUES ('dekonica-test', 'Dekonica', 'dekonica-test', now());"
 source_count=$(sql -c 'SELECT count(*) FROM "_prisma_migrations"')
 pwsh "${arguments[@]}" -ReceiptPath "$sandbox/receipt.json" > "$sandbox/output" 2>&1 || {
