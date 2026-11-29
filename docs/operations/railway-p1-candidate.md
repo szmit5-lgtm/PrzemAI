@@ -27,3 +27,32 @@ CI odtwarza syntetyczną kopię na drugim klastrze i porównuje dane oraz kolejk
 `bash scripts/buildP1RollbackImage.sh /ścieżka/przemai-rollback-f04909be.tar` buduje obraz z przypiętego SHA i wypisuje sumę SHA-256 archiwum. Na gałęzi kandydata CI testuje kontener API i workera na schemacie P1, a po przejściu testów zapisuje archiwum z sumą kontrolną jako artefakt workflow. Przed rolloutem pobierz i zweryfikuj archiwum, upewnij się, że jest dostępne w zatwierdzonym środowisku wdrożeniowym i zapisz identyfikator obrazu. Sam artefakt GitHub wygasa po jednym dniu.
 
 Użytkownik zarządza swoją zgodą w panelu spółki w sekcji **Automatyczne odpowiedzi WhatsApp**. Udzielenie zgody wymaga aktywnej globalnie funkcji w panelu, a cofnięcie zgody działa również przy wyłączonej wysyłce. Panel nie steruje przełącznikiem globalnym.
+
+## Automatyczna próba z Windows
+
+Uruchom [Invoke-RailwayP1.ps1](../../scripts/Invoke-RailwayP1.ps1) z katalogu repozytorium. Potrzebujesz PowerShell 7.4+, Git, samodzielnego `railway.exe` z istniejącą sesją `railway login`, klienta PostgreSQL 16 lub nowszego (`psql.exe` i `pg_dump.exe`) oraz lokalnego Docker Desktop w trybie kontenerów Linux. Klient PostgreSQL musi obsługiwać `sslrootcert=system`. Użyj zaufanego hosta operatorskiego z zaszyfrowanym dyskiem, w tym magazynem Docker Desktop i pamięcią wymiany. Skrypt używa projektu `8b898b94-7bca-4a34-af28-8f114d776825` i jawnie wskazuje środowisko dla każdego odczytu.
+
+Raz ustal nazwy lub identyfikatory zgodnych usług w Railway. Oczekiwany identyfikator telefonu weź z zatwierdzonego powiązania Dekoniki. Dla kolejnych kandydatów pobierz commit do repozytorium i podaj jego pełny SHA w `Candidate`. Pozostałe argumenty możesz pozostawić w lokalnym profilu operatorskim.
+
+```powershell
+$release = @{
+  Candidate                      = '2eabd1abf537fb27fdbf9fbf83f0bbe4d4f23eaf'
+  ProductionDatabaseService      = '<usługa PostgreSQL produkcji>'
+  ProductionWorkerService        = '<worker produkcji>'
+  StagingDatabaseService         = '<usługa PostgreSQL stagingu>'
+  StagingApiService              = '<API stagingu>'
+  StagingWorkerService           = '<worker stagingu>'
+  ExpectedWhatsAppPhoneNumberId   = '<zatwierdzony numeryczny ID telefonu>'
+  ExpectedDatabaseName           = 'railway'
+  ReceiptPath                    = '.\przemai-p1-preflight.json'
+}
+.\scripts\Invoke-RailwayP1.ps1 @release
+```
+
+Parametry `ProductionApiService` i `StagingEnvironment` domyślnie wskazują `PrzemAI` i `staging`. Wybierz nową ścieżkę raportu na każdą próbę. Pełny odczyt PostgreSQL może obciążyć produkcję i zużyć uwzględniony w planie transfer. Przed próbą potwierdź, że istniejący dostęp i transfer mieszczą się w zatwierdzonym budżecie.
+
+Skrypt weryfikuje prywatne powiązania API i workerów z ich usługami PostgreSQL, identyfikatory rzeczywistych klastrów i przypisanie WhatsApp do aktywnej Dekoniki. Sprawdza znane zmienne kolejki zewnętrznej. Kolejki aplikacji w PostgreSQL pozostają na oddzielnych klastrach. Próba wymaga istniejących punktów dostępu PostgreSQL i połączenia TLS `verify-full`. Dla prywatnego urzędu certyfikacji wskaż lokalny plik CA w `PostgresRootCertificate`. Gdy endpointu, certyfikatu, odczytu zmiennej lub wymaganego uprawnienia brakuje, przerwij i ustal istniejący zaufany kanał dostępu z operatorem.
+
+Lokalny kontener kopii ma osobny identyfikator klastra, nową bazę, magazyn tymczasowy i wyłączoną sieć. `pg_dump` pracuje w sesji tylko do odczytu. Archiwum trafia strumieniem do `pg_restore`. Skrypt uruchamia natywne migracje Prisma oraz kontrole rejestru migracji, kolejki i powiązania Dekoniki. Kontener kopii jest usuwany przed wystawieniem raportu PASS. Raport zawiera SHA, identyfikatory klastrów, oczekujące migracje i zagregowane stany kolejek. GitHub Actions sprawdza tę samą procedurę na syntetycznym PostgreSQL przy zmianach gałęzi kandydata.
+
+Raport PASS jest dowodem próby dla wskazanego SHA i jest wejściem do osobno zatwierdzanego okna produkcyjnego. Skrypt kończy się po próbie i automatyzuje tę samą sekwencję dla przyszłych SHA. Automatyczne przełączenie produkcji wymaga jeszcze potwierdzenia identyfikatorów docelowych wdrożeń, stanu replik, mechanizmu wdrożenia WWW, zgodnego obrazu rollbacku i osobnej zgody na cutover.

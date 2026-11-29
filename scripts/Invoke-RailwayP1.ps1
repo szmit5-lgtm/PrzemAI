@@ -1,0 +1,278 @@
+#requires -Version 7.4
+[CmdletBinding()]
+param(
+    [ValidatePattern('^[0-9a-f]{40}$')]
+    [string]$Candidate = '2eabd1abf537fb27fdbf9fbf83f0bbe4d4f23eaf',
+    [Parameter(Mandatory)][string]$ProductionDatabaseService,
+    [Parameter(Mandatory)][string]$StagingDatabaseService,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9]{1,32}$')][string]$ExpectedWhatsAppPhoneNumberId,
+    [string]$ExpectedDatabaseName = 'railway',
+    [string]$ProductionApiService = 'PrzemAI',
+    [Parameter(Mandatory)][string]$ProductionWorkerService,
+    [Parameter(Mandatory)][string]$StagingApiService,
+    [Parameter(Mandatory)][string]$StagingWorkerService,
+    [string]$StagingEnvironment = 'staging',
+    [ValidatePattern('^postgres:16-bookworm(?:@sha256:[0-9a-f]{64})?$')]
+    [string]$PostgresImage = 'postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37',
+    [string]$PostgresRootCertificate = 'system',
+    [ValidateRange(60, 14400)][int]$TimeoutSeconds = 1800,
+    [string]$RailwayCli = 'railway',
+    [string]$ReceiptPath
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$project = '8b898b94-7bca-4a34-af28-8f114d776825'
+$production = '7673220878021664822'
+$staging = '7708100274115854395'
+$repo = Split-Path -Parent $PSScriptRoot
+$runId = [guid]::NewGuid().ToString('N')
+$container = "przemai-p1-pg-$runId"
+$image = "przemai-p1-check:$runId"
+$database = "p1_$runId"
+$temp = Join-Path ([IO.Path]::GetTempPath()) "przemai-p1-$runId"
+$localUrl = "postgresql://postgres@127.0.0.1:5432/${database}?schema=public"
+$started = $false
+$built = $false
+$phase = 'prerequisites'
+
+function Start-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}, [switch]$InputStream) {
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = $Command
+    $info.WorkingDirectory = $repo
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.RedirectStandardInput = $InputStream
+    foreach ($part in $Arguments) { $info.ArgumentList.Add($part) }
+    foreach ($key in @($info.Environment.Keys)) {
+        if ($key -match '^PG[A-Z_]+$|^RAILWAY_(API_)?TOKEN$') {
+            [void]$info.Environment.Remove($key)
+        }
+    }
+    foreach ($key in $Environment.Keys) { $info.Environment[$key] = $Environment[$key] }
+    return [Diagnostics.Process]::Start($info)
+}
+
+function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}) {
+    $proc = Start-Tool $Command $Arguments $Environment
+    try {
+        $out = $proc.StandardOutput.ReadToEndAsync()
+        $err = $proc.StandardError.ReadToEndAsync()
+        if (!$proc.WaitForExit($TimeoutSeconds * 1000)) { throw 'PROCESS_TIMEOUT' }
+        if ($proc.ExitCode -ne 0) { throw "COMMAND_FAILED_$($proc.ExitCode)" }
+        return $out.GetAwaiter().GetResult().Trim()
+    } finally {
+        if (!$proc.HasExited) { $proc.Kill($true) }
+        $proc.Dispose()
+    }
+}
+
+function Get-RailwayVariables($EnvironmentName, $Service) {
+    # Variable values are consumed in memory and never passed on the command line.
+    $json = Invoke-Tool $railway @('variables', '--json', '--environment', $EnvironmentName, '--service', $Service, '--project', $project)
+    return $json | ConvertFrom-Json -AsHashtable
+}
+
+function Confirm-DatabaseBinding($Variables, [uri]$ClusterUrl, [string]$ExpectedName) {
+    $appUrl = [uri]$Variables['DATABASE_URL']
+    if (!$ClusterUrl.Host -or !$ClusterUrl.Host.EndsWith('.railway.internal') -or
+        $appUrl.Host -cne $ClusterUrl.Host -or $appUrl.Port -ne $ClusterUrl.Port -or
+        $appUrl.AbsolutePath -cne $ClusterUrl.AbsolutePath -or
+        [uri]::UnescapeDataString($ClusterUrl.AbsolutePath.TrimStart('/')) -cne $ExpectedName) {
+        throw 'APPLICATION_DATABASE_BINDING_MISMATCH'
+    }
+    if ($Variables['REDIS_URL'] -or $Variables['QUEUE_URL'] -or $Variables['REDIS_PRIVATE_URL']) {
+        throw 'EXTERNAL_QUEUE_REQUIRES_ISOLATION_ATTESTATION'
+    }
+}
+
+function Get-PgConnection([string]$Url, [string]$ExpectedName) {
+    $uri = [uri]$Url
+    if ($uri.Scheme -notin @('postgres', 'postgresql') -or !$uri.UserInfo.Contains(':') -or
+        !$uri.Host -or $uri.Port -lt 1 -or [uri]::UnescapeDataString($uri.AbsolutePath.TrimStart('/')) -cne $ExpectedName) {
+        throw 'INVALID_DATABASE_URL'
+    }
+    $credentials = $uri.UserInfo.Split(':', 2)
+    return @{
+        PGHOST = $uri.IdnHost; PGPORT = [string]$uri.Port; PGDATABASE = $ExpectedName
+        PGUSER = [uri]::UnescapeDataString($credentials[0])
+        PGPASSWORD = [uri]::UnescapeDataString($credentials[1])
+        PGSSLMODE = 'verify-full'; PGSSLROOTCERT = $PostgresRootCertificate
+        PGCONNECT_TIMEOUT = '10'; PGOPTIONS = '-c default_transaction_read_only=on'
+    }
+}
+
+function Read-Pg([hashtable]$Connection, [string]$Sql) {
+    return Invoke-Tool $psql @('-X', '-w', '-At', '-v', 'ON_ERROR_STOP=1', '-c', $Sql) $Connection
+}
+
+function Copy-Database([hashtable]$Connection) {
+    $target = Start-Tool $docker @('exec', '-i', $container, 'pg_restore', '--exit-on-error',
+        '--no-owner', '--no-privileges', '--single-transaction', '-U', 'postgres', '-d', $database) -InputStream
+    $source = $null
+    try {
+        $targetOutput = $target.StandardOutput.ReadToEndAsync()
+        $targetError = $target.StandardError.ReadToEndAsync()
+        $source = Start-Tool $pgDump @('-w', '--format=custom', '--no-owner', '--no-privileges',
+            '--lock-wait-timeout=5000') $Connection
+        $sourceError = $source.StandardError.ReadToEndAsync()
+        $stream = $source.StandardOutput.BaseStream.CopyToAsync($target.StandardInput.BaseStream)
+        [void]$stream.WaitAsync([TimeSpan]::FromSeconds($TimeoutSeconds)).GetAwaiter().GetResult()
+        $target.StandardInput.Close()
+        if (!$source.WaitForExit(10000) -or !$target.WaitForExit($TimeoutSeconds * 1000) -or
+            $source.ExitCode -ne 0 -or $target.ExitCode -ne 0) { throw 'COPY_FAILED' }
+    } finally {
+        foreach ($proc in @($source, $target)) {
+            if ($null -eq $proc) { continue }
+            if (!$proc.HasExited) { $proc.Kill($true) }
+            $proc.Dispose()
+        }
+    }
+}
+
+function Invoke-Isolated([string[]]$Arguments) {
+    return Invoke-Tool $docker (@('run', '--rm', '--network', "container:$container",
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp',
+        '-e', "DATABASE_URL=$localUrl", '-e', 'PRZEMAI_RESTORE_MODE=true',
+        '-e', 'OPENAI_DAILY_REQUEST_LIMIT=0', '-e', 'OPENAI_MONTHLY_BUDGET_PLN=0',
+        '-e', "PRZEMAI_PRODUCTION_CLUSTER_ID=$production", '-e', "PRZEMAI_EXPECTED_CLUSTER_ID=$restore",
+        '-e', "PRZEMAI_EXPECTED_DATABASE_NAME=$database", $image) + $Arguments)
+}
+
+try {
+    $git = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+    $docker = (Get-Command docker -CommandType Application | Select-Object -First 1).Source
+    $psql = (Get-Command psql -CommandType Application | Select-Object -First 1).Source
+    $pgDump = (Get-Command pg_dump -CommandType Application | Select-Object -First 1).Source
+    $railway = (Get-Command $RailwayCli -CommandType Application | Select-Object -First 1).Source
+    if ([IO.Path]::GetExtension($railway) -in @('.cmd', '.bat')) { throw 'USE_STANDALONE_RAILWAY_EXE' }
+    if ($ReceiptPath -and (Test-Path -LiteralPath $ReceiptPath)) { throw 'RECEIPT_ALREADY_EXISTS' }
+    if ((Invoke-Tool $git @('rev-parse', '--verify', "$Candidate^{commit}")) -cne $Candidate) { throw 'CANDIDATE_NOT_FOUND' }
+    if ((Invoke-Tool $docker @('context', 'show')) -notin @('default', 'desktop-linux') -or $env:DOCKER_HOST -or $env:DOCKER_CONTEXT) {
+        throw 'LOCAL_DOCKER_REQUIRED'
+    }
+    $endpoint = Invoke-Tool $docker @('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
+    if ($endpoint -notmatch '^(npipe:/{4}\./pipe/docker(?:_engine|DesktopLinuxEngine)|unix:///(var/run/docker\.sock|run/[^/]+/docker\.sock))$') {
+        throw 'LOCAL_DOCKER_ENDPOINT_REQUIRED'
+    }
+    if ((Invoke-Tool $docker @('info', '--format', '{{.OSType}}')) -ne 'linux') { throw 'LINUX_CONTAINERS_REQUIRED' }
+    if ($StagingEnvironment -ieq 'production') { throw 'STAGING_ENVIRONMENT_EQUALS_PRODUCTION' }
+
+    $phase = 'railway-configuration'
+    $null = Invoke-Tool $railway @('whoami')
+    $status = Invoke-Tool $railway @('status', '--json', '--project', $project, '--environment', 'production') | ConvertFrom-Json -AsHashtable
+    if ($status['id'] -cne $project) { throw 'WRONG_RAILWAY_PROJECT' }
+    $api = Get-RailwayVariables production $ProductionApiService
+    $pg = Get-RailwayVariables production $ProductionDatabaseService
+    $stagePg = Get-RailwayVariables $StagingEnvironment $StagingDatabaseService
+    if ($api['WHATSAPP_PHONE_NUMBER_ID'] -cne $ExpectedWhatsAppPhoneNumberId -or
+        !$api.Contains('WHATSAPP_APP_SECRET') -or $api['WHATSAPP_APP_SECRET'] -ceq '' -or
+        !$api.Contains('WHATSAPP_VERIFY_TOKEN') -or $api['WHATSAPP_VERIFY_TOKEN'] -ceq '' -or
+        $api['WHATSAPP_ORGANIZATION_ID'] -cnotmatch '^[a-zA-Z0-9_-]{1,128}$' -or
+        $api['WHATSAPP_AUTO_REPLY_ENABLED'] -cnotin @($null, '', 'false')) { throw 'WHATSAPP_CONFIGURATION_MISMATCH' }
+    $stageName = [uri]::UnescapeDataString(([uri]$stagePg['DATABASE_PUBLIC_URL']).AbsolutePath.TrimStart('/'))
+    Confirm-DatabaseBinding $api ([uri]$pg['DATABASE_URL']) $ExpectedDatabaseName
+    Confirm-DatabaseBinding (Get-RailwayVariables production $ProductionWorkerService) ([uri]$pg['DATABASE_URL']) $ExpectedDatabaseName
+    Confirm-DatabaseBinding (Get-RailwayVariables $StagingEnvironment $StagingApiService) ([uri]$stagePg['DATABASE_URL']) $stageName
+    Confirm-DatabaseBinding (Get-RailwayVariables $StagingEnvironment $StagingWorkerService) ([uri]$stagePg['DATABASE_URL']) $stageName
+    $sourceConnection = Get-PgConnection $pg['DATABASE_PUBLIC_URL'] $ExpectedDatabaseName
+    $stageConnection = Get-PgConnection $stagePg['DATABASE_PUBLIC_URL'] $stageName
+    $org = $api['WHATSAPP_ORGANIZATION_ID']
+    Remove-Variable api, pg, stagePg
+    $phase = 'source-identities'
+    $identityQuery = 'SELECT system_identifier::text FROM pg_control_system()'
+    if ((Read-Pg $sourceConnection $identityQuery) -cne $production -or
+        (Read-Pg $stageConnection $identityQuery) -cne $staging) { throw 'SOURCE_CLUSTER_MISMATCH' }
+    Remove-Variable stageConnection
+    $orgQuery = "SELECT count(*) FROM `"Organization`" WHERE id = '$org' AND status = 'ACTIVE' AND (name ~* '^dekonica($|[^[:alnum:]_])' OR `"displayName`" ~* '^dekonica($|[^[:alnum:]_])')"
+    if ((Read-Pg $sourceConnection $orgQuery) -cne '1') { throw 'DEKONICA_BINDING_MISMATCH' }
+    if ((Read-Pg $sourceConnection "SELECT current_setting('server_version_num')::int / 10000") -ne '16') {
+        throw 'POSTGRES_MAJOR_VERSION_MISMATCH'
+    }
+
+    $phase = 'prepare-isolated-runner'
+    New-Item -ItemType Directory -Path $temp | Out-Null
+    $archive = Join-Path $temp 'candidate.tar'
+    $paths = @('package.json', 'package-lock.json', 'prisma', 'lib/prisma.js', 'lib/openAIRequestPolicy.js', 'scripts/checkP1Isolation.js',
+        'scripts/preflightP1.js', 'scripts/check-ai-release-budget.js')
+    $null = Invoke-Tool $git (@('archive', '--output', $archive, $Candidate, '--') + $paths)
+    $dockerfile = @'
+FROM postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37 AS postgres
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+WORKDIR /app
+COPY --from=postgres /usr/lib/*/libssl.so.3 /usr/lib/*/libcrypto.so.3 /usr/lib/
+RUN ldconfig
+ADD candidate.tar .
+RUN npm ci --ignore-scripts --no-audit --no-fund && ./node_modules/.bin/prisma generate
+USER node
+'@
+    [IO.File]::WriteAllText((Join-Path $temp 'Dockerfile'), $dockerfile)
+    $null = Invoke-Tool $docker @('build', '-t', $image, $temp)
+    $built = $true
+    $started = $true
+    $null = Invoke-Tool $docker @('run', '-d', '--network', 'none', '--tmpfs',
+        '/var/lib/postgresql/data:rw', '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', '--name', $container, $PostgresImage)
+    if ((Invoke-Tool $docker @('inspect', '--format', '{{.HostConfig.NetworkMode}} {{json .HostConfig.PortBindings}}', $container)) -notmatch '^none (null|\{\})$') {
+        throw 'RESTORE_NETWORK_NOT_ISOLATED'
+    }
+    $mounts = Invoke-Tool $docker @('inspect', '--format', '{{json .HostConfig.Tmpfs}} {{json .Mounts}}', $container)
+    if (!$mounts.StartsWith('{"/var/lib/postgresql/data":"rw"} ') -or $mounts -match '"Type":"(bind|volume)"') {
+        throw 'RESTORE_STORAGE_NOT_TEMPORARY'
+    }
+    $phase = 'restore-cluster'
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        try {
+            $restore = Invoke-Tool $docker @('exec', $container, 'psql', '-h', '127.0.0.1', '-X', '-At',
+                '-U', 'postgres', '-d', 'postgres', '-c', $identityQuery)
+            break
+        } catch {
+            if ($attempt -eq 29) { throw }
+            Start-Sleep -Seconds 1
+        }
+    }
+    if ($restore -cnotmatch '^[0-9]{15,22}$' -or $restore -in @($production, $staging)) { throw 'RESTORE_CLUSTER_MISMATCH' }
+    $null = Invoke-Tool $docker @('exec', $container, 'createdb', '-U', 'postgres', $database)
+    $phase = 'copy-production'
+    Copy-Database $sourceConnection
+    if ((Read-Pg $sourceConnection $identityQuery) -cne $production) { throw 'SOURCE_CLUSTER_CHANGED' }
+    Remove-Variable sourceConnection
+
+    $phase = 'restore-before'
+    $before = Invoke-Isolated @('node', 'scripts/checkP1Isolation.js', 'restore-before') | ConvertFrom-Json
+    if (!$before.isolated -or $before.phase -ne 'restore-before') { throw 'RESTORE_BEFORE_INVALID' }
+    $phase = 'migrate-isolated-copy'
+    $null = Invoke-Isolated @('./node_modules/.bin/prisma', 'migrate', 'deploy')
+    $phase = 'restore-after'
+    $after = Invoke-Isolated @('node', 'scripts/checkP1Isolation.js', 'restore-after') | ConvertFrom-Json
+    if (!$after.isolated -or $after.phase -ne 'restore-after' -or @($after.pending).Count -ne 0) { throw 'RESTORE_AFTER_INVALID' }
+    $binding = Invoke-Tool $docker @('exec', $container, 'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1',
+        '-U', 'postgres', '-d', $database, '-c', $orgQuery)
+    if ($binding -cne '1') { throw 'RESTORED_DEKONICA_BINDING_MISMATCH' }
+
+    $phase = 'discard-isolated-copy'
+    $null = Invoke-Tool $docker @('rm', '-f', '-v', $container)
+    $started = $false
+    $phase = 'write-receipt'
+    $receipt = [ordered]@{
+        result = 'PASS'; candidate = $Candidate; completedAtUtc = [DateTime]::UtcNow.ToString('o')
+        productionCluster = $production; stagingCluster = $staging; restoreCluster = $restore
+        pendingBefore = @($before.pending); queuesBefore = $before.queues; queuesAfter = $after.queues
+        productionChanged = $false
+    } | ConvertTo-Json -Depth 8
+    if ($ReceiptPath) { New-Item -ItemType File -Path $ReceiptPath -Value $receipt | Out-Null }
+    Write-Output $receipt
+} catch {
+    # External errors may contain URLs, credentials, SQL or personal data.
+    $reason = $_.Exception.Message
+    if ($reason -cnotmatch '^[A-Z][A-Z0-9_]{2,80}$') { $reason = 'OPERATION_FAILED' }
+    throw "P1_PREFLIGHT_BLOCKED [$phase] $reason"
+} finally {
+    if ($started) {
+        try { $null = Invoke-Tool $docker @('rm', '-f', '-v', $container) } catch { Write-Warning "Cleanup required for local container $container" }
+    }
+    if ($built) {
+        try { $null = Invoke-Tool $docker @('image', 'rm', $image) } catch { Write-Warning "Cleanup required for local image $image" }
+    }
+    if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
+}

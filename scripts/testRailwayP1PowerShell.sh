@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Railway and production identifiers are simulated. PostgreSQL and Prisma are real.
+sandbox=$(mktemp -d)
+export PRZEMAI_FIXTURE_CONTAINER="przemai-p1-source-$(basename "$sandbox" | tr -cd '[:alnum:]')"
+cleanup() {
+  docker rm -f -v "$PRZEMAI_FIXTURE_CONTAINER" >/dev/null 2>&1 || true
+  rm -rf "$sandbox"
+}
+trap cleanup EXIT
+mkdir "$sandbox/bin"
+cat > "$sandbox/bin/railway" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+case "$1" in
+  whoami) echo operator ;;
+  status) echo '{"id":"8b898b94-7bca-4a34-af28-8f114d776825"}' ;;
+  variables)
+    case "$6" in
+      PrzemAI) echo '{"DATABASE_URL":"postgresql://postgres:x@prod.railway.internal:5432/railway","WHATSAPP_APP_SECRET":"fixtureNeverPrint","WHATSAPP_VERIFY_TOKEN":"fixtureNeverPrint","WHATSAPP_ORGANIZATION_ID":"dekonica-test","WHATSAPP_PHONE_NUMBER_ID":"123456"}' ;;
+      ProdWorker) echo '{"DATABASE_URL":"postgresql://postgres:x@prod.railway.internal:5432/railway"}' ;;
+      ProdPg) echo '{"DATABASE_URL":"postgresql://postgres:x@prod.railway.internal:5432/railway","DATABASE_PUBLIC_URL":"postgresql://postgres:fixtureNeverPrint@synthetic-prod.invalid:5432/railway"}' ;;
+      StagePg) echo '{"DATABASE_URL":"postgresql://postgres:x@stage.railway.internal:5432/staging","DATABASE_PUBLIC_URL":"postgresql://postgres:fixtureNeverPrint@synthetic-stage.invalid:5432/staging"}' ;;
+      StageApi|StageWorker) echo '{"DATABASE_URL":"postgresql://postgres:x@stage.railway.internal:5432/staging"}' ;;
+      *) exit 3 ;;
+    esac ;;
+  *) exit 2 ;;
+esac
+MOCK
+cat > "$sandbox/bin/psql" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+[[ "$PGOPTIONS" == *default_transaction_read_only=on* && "$PGSSLMODE" == verify-full ]]
+case "$PGHOST:${*: -1}" in
+  synthetic-prod.invalid:*system_identifier*) echo "${PRZEMAI_FIXTURE_PROD_ID:-7673220878021664822}" ;;
+  synthetic-stage.invalid:*system_identifier*) echo 7708100274115854395 ;;
+  synthetic-prod.invalid:*) exec docker exec "$PRZEMAI_FIXTURE_CONTAINER" psql -U postgres -d railway "$@" ;;
+  *) exit 4 ;;
+esac
+MOCK
+cat > "$sandbox/bin/pg_dump" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+[[ "$PGHOST" == synthetic-prod.invalid && "$PGSSLMODE" == verify-full ]]
+[[ "$PGOPTIONS" == *default_transaction_read_only=on* ]]
+exec docker exec "$PRZEMAI_FIXTURE_CONTAINER" pg_dump -U postgres -d railway "$@"
+MOCK
+chmod +x "$sandbox/bin/"*
+export PATH="$sandbox/bin:$PATH"
+
+arguments=(-NoProfile -File scripts/Invoke-RailwayP1.ps1 -ProductionDatabaseService ProdPg
+  -ProductionWorkerService ProdWorker -StagingDatabaseService StagePg -StagingApiService StageApi
+  -StagingWorkerService StageWorker -ExpectedWhatsAppPhoneNumberId 123456 -TimeoutSeconds 240)
+
+if PRZEMAI_FIXTURE_PROD_ID=7708100274115854395 pwsh "${arguments[@]}" > "$sandbox/denied" 2>&1; then
+  echo 'Unexpected success against incorrect source cluster' >&2
+  exit 1
+fi
+grep -q SOURCE_CLUSTER_MISMATCH "$sandbox/denied"
+! grep -q fixtureNeverPrint "$sandbox/denied"
+echo 'Wrong production cluster rejected before copy and secrets redacted'
+if [[ ${1:-} == --guards-only ]]; then exit; fi
+
+docker run -d --name "$PRZEMAI_FIXTURE_CONTAINER" --network none   -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=railway postgres:16-bookworm >/dev/null
+for attempt in {1..30}; do
+  if docker exec "$PRZEMAI_FIXTURE_CONTAINER" pg_isready -h 127.0.0.1 >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+sql() {
+  docker exec -i "$PRZEMAI_FIXTURE_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d railway "$@"
+}
+sql <<'SQL'
+CREATE TABLE "_prisma_migrations" (
+  id varchar(36) PRIMARY KEY, checksum varchar(64) NOT NULL, finished_at timestamptz,
+  migration_name varchar(255) NOT NULL, logs text, rolled_back_at timestamptz,
+  started_at timestamptz NOT NULL DEFAULT now(), applied_steps_count integer NOT NULL DEFAULT 0
+);
+SQL
+candidate=2eabd1abf537fb27fdbf9fbf83f0bbe4d4f23eaf
+while read -r file; do
+  migration=$(basename "$(dirname "$file")")
+  git show "$candidate:$file" > "$sandbox/migration.sql"
+  sql < "$sandbox/migration.sql"
+  checksum=$(sha256sum "$sandbox/migration.sql" | cut -d' ' -f1)
+  sql -c "INSERT INTO \"_prisma_migrations\" VALUES (gen_random_uuid()::text, '$checksum', now(), '$migration');" </dev/null
+  [[ "$migration" == 20261113225000_whatsapp_messages ]] && break
+done < <(git ls-tree -r --name-only "$candidate" prisma/migrations | rg '/migration.sql$')
+sql -c "INSERT INTO \"Organization\" (id, name, slug, \"updatedAt\") VALUES ('dekonica-test', 'Dekonica', 'dekonica-test', now());"
+source_count=$(sql -c 'SELECT count(*) FROM "_prisma_migrations"')
+pwsh "${arguments[@]}" -ReceiptPath "$sandbox/receipt.json" > "$sandbox/output" 2>&1 || {
+  cat "$sandbox/output" >&2
+  exit 1
+}
+! grep -q fixtureNeverPrint "$sandbox/output" "$sandbox/receipt.json"
+node - "$sandbox/receipt.json" <<'JS'
+const assert = require("node:assert/strict");
+const result = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"));
+assert.equal(result.result, "PASS");
+assert.equal(result.productionChanged, false);
+assert.notEqual(result.restoreCluster, result.productionCluster);
+assert.notEqual(result.restoreCluster, result.stagingCluster);
+assert.ok(result.pendingBefore.length);
+JS
+test "$source_count" = "$(sql -c 'SELECT count(*) FROM "_prisma_migrations"')"
+echo 'PowerShell streamed a PostgreSQL dump, migrated the isolated copy and verified the unchanged source'

@@ -97,6 +97,10 @@ jobs:
             echo "::error title=Native Prisma rehearsal failed::$details"
             exit 1
           fi
+      - name: Railway Windows preflight rehearsal
+        if: github.ref_name == 'release/przemai-p1-candidate'
+        timeout-minutes: 6
+        run: bash scripts/testRailwayP1PowerShell.sh
       - name: Audit npm dependencies
         run: npm audit --audit-level=low
       - name: Run Node tests
