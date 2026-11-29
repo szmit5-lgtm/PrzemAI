@@ -8,13 +8,13 @@ import Navbar from "../../../components/Navbar";
 import UserMenu from "../../../components/UserMenu";
 import {
  getOrganizationFinanceStatus,linkOrganizationKsef,getOrganizationFinanceSummary,
- getOrganizationWorkspace,
+ getOrganization,
  getOrganizationFinanceDocuments,getOrganizationInvestmentFinanceReport,
  getOrganizationFinanceMembers,changeOrganizationFinancePermission
 } from "@/lib/api";
 const AMOUNT=(value,currency)=> {
  const n=Number(value);
- if(!Number.isFinite(n))return "—";
+ if(value==null||!Number.isFinite(n))return "—";
  try{return new Intl.NumberFormat("pl-PL",{style:"currency",currency:currency||"PLN"}).format(n);}
  catch{return String(value)+" "+currency;}
 };
@@ -39,13 +39,13 @@ export default function CompanyFinancePage(){
  const [refresh,setRefresh]=useState(0);
  useEffect(()=>{
   if(!id)return;
-  let active=true;setLoading(true);setError("");
-  Promise.all([getOrganizationFinanceStatus(id),getOrganizationWorkspace(id)]).then(async ([result,workspace])=>{
-   if(active){
-    setCompanyName(workspace?.data?.company?.displayName||workspace?.data?.company?.name||"");
-    setIsBankOwner(workspace?.data?.company?.role==="OWNER");
-   }
+  let active=true;setLoading(true);setError("");setStatus(null);
+  setSummary(null);setDocuments([]);setProjects([]);setMembers([]);setHasMore(false);
+  Promise.all([getOrganizationFinanceStatus(id),getOrganization(id)]).then(async ([result,workspace])=>{
    if(!active)return;
+   if(workspace?.data?.id!==id)throw Error("Nie udało się potwierdzić wybranej spółki.");
+   setCompanyName(workspace.data.displayName||workspace.data.name||"");
+   setIsBankOwner(workspace.data.role==="OWNER");
    const value=result?.data||{};
    setStatus(value);
    if(!value.linked||!value.canView){
@@ -58,8 +58,13 @@ export default function CompanyFinancePage(){
     getOrganizationInvestmentFinanceReport(id,new Date().getFullYear()),
     value.canManage?getOrganizationFinanceMembers(id):Promise.resolve({data:[]})
    ];
-   const results=await Promise.all(queries);
+   const settled=await Promise.allSettled(queries);
    if(!active)return;
+   if(settled.some(result=>result.status==="rejected"&&[401,403].includes(result.reason?.status))){
+    setStatus(null);throw Error("Brak dostępu do danych finansowych tej spółki.");
+   }
+   if(settled.some(result=>result.status==="rejected"))setError("Część danych finansowych jest niedostępna.");
+   const results=settled.map(result=>result.status==="fulfilled"?result.value:null);
    setSummary(results[0]?.data||null);
    setDocuments(Array.isArray(results[1]?.data?.items)?results[1].data.items:[]);
    setHasMore(Boolean(results[1]?.data?.hasMore));

@@ -255,9 +255,9 @@ export default function FinancePage() {
                       {item.metadata?.analysis?.description || (item.source === "KSEF" ? "Opis zostanie uzupełniony z XML." : "—")}
                     </p>
                     <div className="mt-4 grid min-w-0 grid-cols-3 gap-2 border-t border-white/10 pt-3">
-                      <div className="min-w-0"><div className="text-[11px] text-slate-400">Netto</div><p className="mt-1 break-words text-xs font-semibold tabular-nums">{formatMoney(item.netAmount, item.currency)}</p></div>
+                      <div className="min-w-0"><div className="text-[11px] text-slate-400">Netto</div><p className="mt-1 break-words text-sm font-bold tabular-nums text-white">{formatMoney(item.netAmount, item.currency)}</p></div>
                       <div className="min-w-0"><div className="text-[11px] text-slate-400">VAT (PLN)</div><p className="mt-1 break-words text-xs font-semibold tabular-nums">{formatMoney(item.vatAmount, "PLN")}</p></div>
-                      <div className="min-w-0"><div className="text-[11px] text-slate-400">Brutto</div><p className="mt-1 break-words text-xs font-bold tabular-nums text-white">{formatMoney(item.grossAmount, item.currency)}</p></div>
+                      <div className="min-w-0"><div className="text-[11px] text-slate-400">Brutto</div><p className="mt-1 break-words text-xs font-medium tabular-nums text-slate-300">{formatMoney(item.grossAmount, item.currency)}</p></div>
                     </div>
                     <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 text-xs">
                       <span className="min-w-0 break-words text-cyan-200">{item.project?.name || "Bez przypisanego projektu"}</span>
@@ -312,9 +312,9 @@ export default function FinancePage() {
                           {item.project && item.metadata?.analysis?.projectEvidence === "FOOTER" &&
                             <span className="mt-1 block text-[11px] font-normal text-slate-400">Ze stopki</span>}
                         </td>
-                        <td className="px-3 py-3 tabular-nums text-slate-300">{formatMoney(item.netAmount, item.currency)}</td>
+                        <td className="px-3 py-3 text-sm font-bold tabular-nums text-white">{formatMoney(item.netAmount, item.currency)}</td>
                         <td className="px-3 py-3 tabular-nums text-slate-300">{formatMoney(item.vatAmount, "PLN")}</td>
-                        <td className="px-3 py-3 font-semibold tabular-nums text-white">{formatMoney(item.grossAmount, item.currency)}</td>
+                        <td className="px-3 py-3 text-xs font-medium tabular-nums text-slate-300">{formatMoney(item.grossAmount, item.currency)}</td>
                         <td className="whitespace-nowrap px-3 py-3 text-slate-300">{formatDate(item.dueDate)}</td>
                       </tr>
                     ))}

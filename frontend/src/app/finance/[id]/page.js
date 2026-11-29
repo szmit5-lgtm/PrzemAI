@@ -92,10 +92,12 @@ const COST_TYPES=[
   ["CAPEX","Inwestycyjny / zakup aktywa"],["ONE_OFF","Jednorazowy"],
   ["UNCLASSIFIED","Do określenia"]
 ];
-function Info({ label, value }) {
+function Info({ label, value, emphasis }) {
+  const valueClass = emphasis === "primary" ? "text-xl font-bold text-white" :
+    emphasis === "secondary" ? "text-sm font-medium text-slate-300" : "text-base font-semibold text-white";
   return <div className="rounded-xl border border-white/10 bg-white/[.035] p-4">
     <div className="text-xs font-medium text-slate-400">{label}</div>
-    <div className="mt-2 break-words text-base font-semibold text-white">{value || "—"}</div>
+    <div className={`mt-2 break-words ${valueClass}`}>{value || "—"}</div>
   </div>;
 }
 
@@ -203,9 +205,9 @@ export default function FinancialDocumentPage() {
             </div>
           </div>
           <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Info label="Netto" value={money(record.netAmount, record.currency)}/>
+            <Info label="Netto" emphasis="primary" value={money(record.netAmount, record.currency)}/>
             <Info label="VAT (w PLN)" value={money(record.vatAmount, "PLN")}/>
-            <Info label="Brutto" value={money(record.grossAmount, record.currency)}/>
+            <Info label="Brutto" emphasis="secondary" value={money(record.grossAmount, record.currency)}/>
             <Info label="Data wystawienia" value={date(record.issueDate)}/>
           </div>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">

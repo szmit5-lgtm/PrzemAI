@@ -7,7 +7,7 @@ import {ArrowLeft,Landmark,FileUp,FileDown,ShieldAlert,Wallet,CheckCircle2,
 import Navbar from "../../../components/Navbar";
 import UserMenu from "../../../components/UserMenu";
 import {
- getOrganizationFinanceStatus,getOrganizationWorkspace,
+ getOrganizationFinanceStatus,getOrganization,
  getOrganizationBankSummary,getOrganizationBankStatements,
  getOrganizationBankFiles,uploadOrganizationBankFile,downloadOrganizationBankFile,
  deleteOrganizationBankFile
@@ -60,13 +60,13 @@ export default function CompanyBankPage(){
  useEffect(()=>{
   if(!id)return;
   let active=true;
-  setLoading(true);setError("");setFiles([]);setAccounts([]);setStatements([]);
+  setLoading(true);setError("");setOwner(false);setCanView(false);setName("");setFiles([]);setAccounts([]);setStatements([]);
   (async()=>{
    const [workspaceResult,financeResult]=await Promise.allSettled([
-    getOrganizationWorkspace(id),getOrganizationFinanceStatus(id)
+    getOrganization(id),getOrganizationFinanceStatus(id)
    ]);
    if(!active)return;
-   const company=workspaceResult.status==="fulfilled"?workspaceResult.value?.data?.company:null;
+   const company=workspaceResult.status==="fulfilled"?workspaceResult.value?.data:null;
    if(!company?.id||company.id!==id)throw Error("Nie udało się potwierdzić wybranej spółki.");
    const isOwner=company.role==="OWNER";
    const canSee=Boolean(isOwner||
