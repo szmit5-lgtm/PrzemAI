@@ -241,14 +241,19 @@ router.post("/organizations/:organizationId/draft-preview", verifyToken, async (
 router.put("/organizations/:organizationId/routine-replies", verifyToken, async (req, res) => {
   const { organizationId } = req.params;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const { contactWaId, enabled } = req.body || {};
+  const { contactWaId, enabled, conversationId } = req.body || {};
+  if (conversationId != null && (typeof conversationId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(conversationId)))
+    return res.sendStatus(400);
   if (typeof contactWaId !== "string" || !/^\d{6,20}$/.test(contactWaId) || typeof enabled !== "boolean")
     return res.sendStatus(400);
   if (!phoneNumberId || organizationId !== process.env.WHATSAPP_ORGANIZATION_ID)
     return res.sendStatus(403);
   try {
     await new OrganizationService({ db: prisma }).membership(req.user.id, organizationId);
-    const expiresAt = await updateConsent(prisma, { organizationId, phoneNumberId, contactWaId }, req.user.id, enabled);
+    if (enabled && conversationId)
+      await require("../services/ChatService").assertSharedWebThread(req.user.id, conversationId, organizationId);
+    const expiresAt = await updateConsent(prisma, { organizationId, phoneNumberId, contactWaId },
+      req.user.id, enabled, conversationId);
     return res.json({ success: true, expiresAt });
   } catch (error) {
     if ([403, 409].includes(error.status)) return res.sendStatus(error.status);

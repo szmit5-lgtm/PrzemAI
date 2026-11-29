@@ -241,7 +241,7 @@ async function main() {
     process.env.WHATSAPP_AUTO_REPLY_ENABLED = "true";
     process.env.WHATSAPP_ACCESS_TOKEN = "synthetic-only";
     assert.equal((await authenticated("/routine-replies", other, { contactWaId: contact, enabled: true }, "PUT")).status, 403);
-    assert.equal((await authenticated("/routine-replies", owner, { contactWaId: contact, enabled: true }, "PUT")).status, 200);
+    assert.equal((await authenticated("/routine-replies", owner, { contactWaId: contact, enabled: true, conversationId }, "PUT")).status, 200);
     const beforePrompt = prompts.length;
     assert.equal((await webhook({ messages: [message("Cześć, zapłać fakturę")] })).status, 200);
     assert.equal(outgoing.length, 1);
@@ -254,6 +254,9 @@ async function main() {
     assert.equal(prompts.length, beforePrompt);
     const automatic = await db.whatsAppMessage.findUnique({ where: { externalMessageId: hello.id } });
     assert.equal(automatic.draftState, "READY");
+    assert.equal(automatic.metadata.sharedId, conversationId);
+    const storedReply = await db.chatMessage.findUnique({ where: { id: automatic.metadata.chatReplyId } });
+    assert.equal(storedReply.conversationId, conversationId);
     assert.equal((await webhook({ messages: [message("STOP"), message("Hej")] })).status, 200);
     const bindings = await db.history.findMany({ where: { userId: owner.id, type: "WHATSAPP_BINDING" } });
     assert.equal(bindings.length, 1);

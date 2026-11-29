@@ -24,14 +24,14 @@ function autoEnabled(env = process.env) {
     env.WHATSAPP_OUTBOUND_ENABLED === "true" && Boolean(env.WHATSAPP_ACCESS_TOKEN);
 }
 
-async function updateConsent(db, scope, userId, enabled, now = Date.now()) {
+async function updateConsent(db, scope, userId, enabled, threadId = null, now = Date.now()) {
   const { getBinding } = require("./WhatsAppChatService");
   const binding = await getBinding(db, scope);
   if (binding?.userId !== userId) throw Object.assign(new Error("Brak powiązania kanału."), { status: 403 });
   const autoReplyUntil = enabled ? new Date(now + EXPIRES_MS).toISOString() : null;
   const result = await db.history.updateMany({
     where: { id: binding.id, userId, report: { equals: binding.report } },
-    data: { report: { ...binding.report, autoReplyUntil } }
+    data: { report: { ...binding.report, autoReplyUntil, autoReplyThreadId: enabled ? threadId : null } }
   });
   if (result.count !== 1) throw Object.assign(new Error("Powiązanie zmieniło się."), { status: 409 });
   return autoReplyUntil;
@@ -65,12 +65,14 @@ async function autoReply(db, externalMessageId, { enabled = autoEnabled(), now =
   });
   if (!claim.count || !await consent()) return false;
 
-  const draft = await (prepare || prepareDraft)(db, scope, userId, source, null, { routineOnly: true });
+  const draft = await (prepare || prepareDraft)(db, scope, userId, source,
+    binding.report.autoReplyThreadId || null, { routineOnly: true });
   if (draft !== expected) return false;
   const ready = await db.whatsAppMessage.findUnique({ where: { id: source.id } });
   await (send || approveAndSend)({ db, source: ready, userId, digest: draftDigest(expected),
     assertConsent: async () => {
-      if (!await consent()) throw Object.assign(new Error("Zgoda na automatyczną odpowiedź wygasła."), { status: 403 });
+      const current = await consent();
+      if (!current || current.report.autoReplyThreadId !== binding.report.autoReplyThreadId) throw Object.assign(new Error("Zgoda na automatyczną odpowiedź wygasła."), { status: 403 });
     } });
   return true;
 }
