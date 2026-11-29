@@ -42,11 +42,12 @@ async function main() {
   const outbound = require("../api/services/WhatsAppOutboundService");
   const approveAndSend = outbound.approveAndSend;
   const outgoing = [];
+  const replyProviderId = "wamid." + randomUUID();
   outbound.approveAndSend = options => approveAndSend({ ...options, enabled: true, token: "mock-only",
     fetchRequest: async (url, request) => {
       assert.equal(url, "https://graph.facebook.com/v24.0/700/messages");
       outgoing.push(JSON.parse(request.body));
-      return Response.json({ messages: [{ id: "wamid.mock-reply" }] });
+      return Response.json({ messages: [{ id: replyProviderId }] });
     } });
   app.use(require("../api/routes/whatsappRoutes"));
   app.use("/api/chat", require("../api/routes/chatRoutes"));
@@ -87,8 +88,9 @@ async function main() {
       return post("/webhook", body, { "x-hub-signature-256": "sha256=" + createHmac("sha256",
         valid ? process.env.WHATSAPP_APP_SECRET : "invalid").update(body).digest("hex") });
     }
+    let providerTime = Math.floor(Date.now() / 1000) - 60;
     function message(text, from = contact) {
-      return { id: "wamid." + randomUUID() + "+/=", from, type: "text", text: { body: text } };
+      return { id: "wamid." + randomUUID() + "+/=", from, timestamp: String(++providerTime), type: "text", text: { body: text } };
     }
     function draft(user = owner, contactWaId = contact) {
       return authenticated("/draft-preview", user, { contactWaId });
@@ -132,7 +134,7 @@ async function main() {
     assert.deepEqual(attempts.map(result => result.status).sort(), [202, 409]);
     assert.equal(outgoing.length, 1);
     assert.equal(outgoing[0].to, contact);
-    const status = id => ({ id: "wamid.mock-reply", status: id, biz_opaque_callback_data: outgoing[0].biz_opaque_callback_data });
+    const status = id => ({ id: replyProviderId, status: id, biz_opaque_callback_data: outgoing[0].biz_opaque_callback_data });
     assert.equal((await webhook({ statuses: [status("read")] }, { phone: "701" })).status, 200);
     const getOutbound = () => db.whatsAppOutbound.findUnique({ where: { sourceMessageId: approval.sourceMessageId } });
     assert.equal((await getOutbound()).status, "ACCEPTED");

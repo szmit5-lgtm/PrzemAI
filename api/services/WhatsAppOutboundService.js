@@ -41,7 +41,10 @@ async function approveAndSend({ db, source, userId, digest,
   if (!/^\d{1,32}$/.test(source.phoneNumberId) || !/^\d{6,20}$/.test(source.contactWaId))
     throw fail(409, "Nieprawidłowe powiązanie kanału.");
   if (source.draftState !== "READY") throw fail(409, "Najpierw przygotuj szkic.");
-  const age = now - +source.receivedAt;
+  const timestamp = source.metadata?.providerTimestamp;
+  if (!Number.isSafeInteger(timestamp) || timestamp * 1000 !== +source.receivedAt)
+    throw fail(409, "Brak poprawnego czasu dostawy Meta.");
+  const age = now - timestamp * 1000;
   if (!(age >= 0 && age < 24 * 60 * 60 * 1000)) throw fail(409, "Okno odpowiedzi wygasło.");
   const scope = { organizationId: source.organizationId, phoneNumberId: source.phoneNumberId,
     contactWaId: source.contactWaId };

@@ -46,7 +46,7 @@ test("Telegram photos stay within the supported path and media limits", async ()
 
 test("WhatsApp retains ambiguous delivery and refuses a retry", async () => {
   const source = { id: "fixture", phoneNumberId: "700", organizationId: "org", contactWaId: "48123456789",
-    draftState: "READY", receivedAt: new Date(1000) };
+    draftState: "READY", receivedAt: new Date(1000), metadata: { providerTimestamp: 1 } };
   let status, sends = 0;
   const db = { whatsAppOutbound: {
     create: async () => {
@@ -61,6 +61,7 @@ test("WhatsApp retains ambiguous delivery and refuses a retry", async () => {
     fetchRequest: async () => { sends++; throw new Error("timeout"); } };
   await assert.rejects(approveAndSend({ ...options, enabled: false }), { status: 503 });
   await assert.rejects(approveAndSend({ ...options, now: 1000 + 86400000 }), { status: 409 });
+  await assert.rejects(approveAndSend({ ...options, source: { ...source, metadata: {} } }), { status: 409 });
   assert.equal(sends, 0);
   await assert.rejects(approveAndSend(options), /timeout/);
   assert.equal(status, "UNCONFIRMED");

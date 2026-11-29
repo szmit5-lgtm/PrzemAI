@@ -70,4 +70,4 @@ Po potwierdzeniu właściwego SHA odczytaj status HTTP podpisanej dostawy w Rail
 - Telegram oraz WhatsApp używają wspólnego ekstraktora PDF, DOCX, XLSX, JPG i PNG z limitem 4 MB. OCR działa lokalnie i wymaga Tesseract, a OCR skanów PDF wymaga też `pdftoppm`. Głos wymaga FFmpeg, jest ograniczony do 2 MB i normalizowany do najwyżej 60 sekund. Transkrypcja korzysta ze wspólnego dziennego i miesięcznego budżetu OpenAI. Przed wywołaniem wymaga ważnej, zatwierdzonej wyceny dla `gpt-4o-mini-transcribe` w `OPENAI_AUDIO_PRICE_BOUND_JSON` z polami `validUntil` i `maxMicroPlnPer60Seconds`. Brak wyceny lub salda blokuje wywołanie.
 - Przy włączonej pamięci polecenie „Zapamiętaj, że…” zapisuje fakt w pamięci osobistej albo w wybranym wątku spółki. Pamięć firmowa podlega uprawnieniom do wątku i pozostaje poza pamięcią osobistą. Wnioski specjalistów nadal podlegają uprawnieniom do ich źródeł.
 
-Wesprzyj wysyłkę na odizolowanym E2E, podstawiając mock Graph API. Wdrożenie i włączenie produkcyjnej wysyłki to oddzielne czynności.
+Test E2E sprawdza wysyłkę przez mock Graph API. Wdrożenie i włączenie produkcyjnej wysyłki to oddzielne czynności.
