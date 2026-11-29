@@ -30,7 +30,7 @@ Użytkownik zarządza swoją zgodą w panelu spółki w sekcji **Automatyczne od
 
 ## Automatyczna próba z Windows
 
-Uruchom [Invoke-RailwayP1.ps1](../../scripts/Invoke-RailwayP1.ps1) z katalogu repozytorium. Potrzebujesz PowerShell 7.4+, Git, samodzielnego `railway.exe` z istniejącą sesją `railway login`, klienta PostgreSQL 16 lub nowszego (`psql.exe` i `pg_dump.exe`) oraz lokalnego Docker Desktop w trybie kontenerów Linux. Klient PostgreSQL musi obsługiwać `sslrootcert=system`. Użyj zaufanego hosta operatorskiego z zaszyfrowanym dyskiem, w tym magazynem Docker Desktop i pamięcią wymiany. Skrypt używa projektu `8b898b94-7bca-4a34-af28-8f114d776825` i jawnie wskazuje środowisko dla każdego odczytu.
+Uruchom [Invoke-RailwayP1.ps1](../../scripts/Invoke-RailwayP1.ps1) z katalogu repozytorium. Potrzebujesz PowerShell 7.4+, Git, samodzielnego `railway.exe` z istniejącą sesją `railway login`, klienta PostgreSQL 16 (`psql.exe` i `pg_dump.exe`) oraz lokalnego Docker Desktop w trybie kontenerów Linux. Klient PostgreSQL musi obsługiwać `sslrootcert=system`. Użyj zaufanego hosta operatorskiego z zaszyfrowanym dyskiem, w tym magazynem Docker Desktop i pamięcią wymiany. Skrypt używa projektu `8b898b94-7bca-4a34-af28-8f114d776825` i jawnie wskazuje środowisko dla każdego odczytu.
 
 Raz ustal nazwy lub identyfikatory zgodnych usług w Railway. Oczekiwany identyfikator telefonu weź z zatwierdzonego powiązania Dekoniki. Dla kolejnych kandydatów pobierz commit do repozytorium i podaj jego pełny SHA w `Candidate`. Pozostałe argumenty możesz pozostawić w lokalnym profilu operatorskim.
 

@@ -42,6 +42,7 @@ MOCK
 cat > "$sandbox/bin/pg_dump" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
+if [[ "$1" == --version ]]; then echo "pg_dump (PostgreSQL) 16.0"; exit; fi
 [[ "$PGHOST" == synthetic-prod.invalid && "$PGSSLMODE" == verify-full ]]
 [[ "$PGOPTIONS" == *default_transaction_read_only=on* ]]
 exec docker exec "$PRZEMAI_FIXTURE_CONTAINER" pg_dump -U postgres -d railway "$@"

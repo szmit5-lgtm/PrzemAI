@@ -44,6 +44,7 @@ function Start-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $info.RedirectStandardInput = $InputStream
+    if ($InputStream) { $info.StandardInputEncoding = [Text.UTF8Encoding]::new($false) }
     foreach ($part in $Arguments) { $info.ArgumentList.Add($part) }
     foreach ($key in @($info.Environment.Keys)) {
         if ($key -match '^PG[A-Z_]+$|^RAILWAY_(API_)?TOKEN$') {
@@ -146,6 +147,9 @@ try {
     $psql = (Get-Command psql -CommandType Application | Select-Object -First 1).Source
     $pgDump = (Get-Command pg_dump -CommandType Application | Select-Object -First 1).Source
     $railway = (Get-Command $RailwayCli -CommandType Application | Select-Object -First 1).Source
+    if ((Invoke-Tool $pgDump @('--version')) -notmatch '^pg_dump \(PostgreSQL\) 16\.') {
+        throw 'PG_DUMP_16_REQUIRED'
+    }
     if ([IO.Path]::GetExtension($railway) -in @('.cmd', '.bat')) { throw 'USE_STANDALONE_RAILWAY_EXE' }
     if ($ReceiptPath -and (Test-Path -LiteralPath $ReceiptPath)) { throw 'RECEIPT_ALREADY_EXISTS' }
     if ((Invoke-Tool $git @('rev-parse', '--verify', "$Candidate^{commit}")) -cne $Candidate) { throw 'CANDIDATE_NOT_FOUND' }
