@@ -1,7 +1,5 @@
 "use strict";
 
-const { PrismaClient } = require("@prisma/client");
-
 async function main() {
   const { WHATSAPP_ORGANIZATION_ID: organizationId, WHATSAPP_PHONE_NUMBER_ID: phoneNumberId,
     EXPECTED_WHATSAPP_PHONE_NUMBER_ID: expectedPhone, WHATSAPP_RECEIPT_ID: messageId,
@@ -14,7 +12,7 @@ async function main() {
     phoneNumberIdMatchesMeta: expectedPhone ? expectedPhone === phoneNumberId : null
   };
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL_MISSING");
-  const db = new PrismaClient();
+  const db = require("../lib/prisma");
   try {
     await db.$transaction(async tx => {
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
