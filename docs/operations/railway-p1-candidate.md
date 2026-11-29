@@ -59,7 +59,7 @@ Raport PASS jest dowodem próby dla wskazanego SHA i jest wejściem do osobno za
 
 ## Próba chmurowa w GitHub Actions
 
-Ścieżka operatorska dla P1 to workflow **Railway P1 production-copy rehearsal**. Uruchom go z gałęzi `release/przemai-p1-candidate`, podając pełny zatwierdzony SHA. Workflow i skrypt wykonawczy muszą też trafić przez przegląd do domyślnej gałęzi repozytorium, aby GitHub udostępnił **Run workflow**. Po uruchomieniu komputer operatora może być wyłączony. Próby są wykonywane pojedynczo na standardowym runnerze Ubuntu. GitHub Actions nie tworzy usług Railway.
+Ścieżka operatorska dla P1 to workflow **Railway P1 production-copy rehearsal**. Uruchom go z gałęzi `release/przemai-p1-candidate`, podając pełny zatwierdzony SHA. Aby GitHub udostępnił **Run workflow**, przenieś wyłącznie plik workflow przez przegląd na domyślną gałąź `main`. Skrypt i kandydat są pobierane z gałęzi wydania. Zatwierdź wcześniej, czy aktualizacja `main` nie uruchomi istniejącego automatycznego wdrożenia. Po uruchomieniu komputer operatora może być wyłączony. Próby są wykonywane pojedynczo na standardowym runnerze Ubuntu. GitHub Actions nie tworzy usług Railway.
 
 Jednorazowo skonfiguruj dostęp w przeglądarce:
 
