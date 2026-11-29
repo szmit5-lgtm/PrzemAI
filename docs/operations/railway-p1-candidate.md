@@ -13,3 +13,17 @@ Kandydat `release/przemai-p1-candidate` zawiera produkcyjny hotfix webhooka z `1
 Wstrzymaj automatyczne odpowiedzi, ruch inicjujący AI i harmonogramy. Zachowaj dane oraz wykonane migracje. Obraz poprzedniej zgodnej wersji API i workera z gałęzi komunikatorów `f04909be965db59b4f163cee8812816ab4fb5014` przechodzi w CI próbę uruchomienia na schemacie P1, odbiór podpisanej wiadomości i deduplikację. W próbie AI jest zablokowane, a żądania pochodzą z localhost. Potwierdź dostępność tego obrazu lub zbuduj go z ustalonego SHA przed wydaniem. WWW można wycofać do zarejestrowanego wdrożenia z trzema działającymi publicznymi stronami Meta. Zweryfikuj health, odbiór bez wysyłki, odczyt historii i kolejkę.
 
 Produkcyjne API `198d58c` nie stanowi bezpiecznego pełnego rollbacku po zapisaniu nowych rozmów i zadań P1. Próba CI potwierdza ryzyko ekspozycji rozmów Telegram i zadań inwestycji bez wymaganego zakresu. Nie przywracaj ogólnego ruchu do tego API. Odtworzenie kopii z utratą późniejszych zapisów wymaga oddzielnej decyzji.
+
+## Kontrola kopii i kolejki
+
+Przed podłączeniem usług potwierdź dwa różne identyfikatory z `pg_control_system().system_identifier` w zaufanych sesjach źródłowej i kopii. Kopia logiczna musi być odtworzona na oddzielnym klastrze. Ustaw tylko w procesie sprawdzającym `PRZEMAI_PRODUCTION_CLUSTER_ID`, `PRZEMAI_EXPECTED_CLUSTER_ID` (klaster kopii), `PRZEMAI_EXPECTED_DATABASE_NAME`, `PRZEMAI_RESTORE_MODE=true` oraz oba limity AI na 0. Użyj kontekstu bez kluczy zewnętrznych. Uruchom `node scripts/checkP1Isolation.js restore-before` i po migracji na kopii uruchom `restore-after`. Narzędzie porównuje rzeczywisty identyfikator klastra, sprawdza rejestr migracji i wypisuje tylko zbiorcze stany kolejek. Worker w trybie kopii zatrzymuje start przed połączeniem z bazą. Nie uruchamiaj na kopii produkcyjnego workera ani harmonogramów.
+
+Na produkcji zatrzymaj poprzedniego workera i potwierdź stan wszystkich jego replik. Po preflight i smoke API oraz WWW uruchom jedną replikę poleceniem `node scripts/startGuardedP1Worker.js`. W jego kontekście oba identyfikatory klastra muszą wskazywać produkcję, nazwa bazy musi być zatwierdzona, a `PRZEMAI_WORKER_CUTOVER=approved` jest potwierdzeniem operatora po zatrzymaniu poprzednika. Start zostanie zablokowany przy aktywnych zadaniach lub agentach. Oznaczenie zgody nie dowodzi zatrzymania starej repliki. Zachowaj protokół zakończenia cyklu i sprawdź pierwszą iterację nowego workera przed wznowieniem harmonogramów.
+
+CI odtwarza syntetyczną kopię na drugim klastrze i porównuje dane oraz kolejkę źródłową po zakończeniu próby. Test nie zastępuje odczytu z odtworzonej kopii rzeczywistej produkcji.
+
+## Artefakt rollbacku i panel
+
+`bash scripts/buildP1RollbackImage.sh /ścieżka/przemai-rollback-f04909be.tar` buduje obraz z przypiętego SHA i wypisuje sumę SHA-256 archiwum. Na gałęzi kandydata CI testuje kontener API i workera na schemacie P1, a po przejściu testów zapisuje archiwum z sumą kontrolną jako artefakt workflow. Przed rolloutem pobierz i zweryfikuj archiwum, upewnij się, że jest dostępne w zatwierdzonym środowisku wdrożeniowym i zapisz identyfikator obrazu. Sam artefakt GitHub wygasa po jednym dniu.
+
+Użytkownik zarządza swoją zgodą w panelu spółki w sekcji **Automatyczne odpowiedzi WhatsApp**. Udzielenie zgody wymaga aktywnej globalnie funkcji w panelu, a cofnięcie zgody działa również przy wyłączonej wysyłce. Panel nie steruje przełącznikiem globalnym.

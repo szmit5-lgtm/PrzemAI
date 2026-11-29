@@ -752,3 +752,20 @@ export async function getOrganizationBankStatements(orgId){
 export async function createTelegramLinkCode(){
  return request("/api/telegram/link-code",{method:"POST"});
 }
+
+
+export function getWhatsAppRoutineReplies(organizationId, contactWaId) {
+    return request("/api/whatsapp/organizations/" + encodeURIComponent(organizationId) + "/routine-replies/status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contactWaId })
+    });
+}
+
+export function setWhatsAppRoutineReplies(organizationId, contactWaId, enabled, conversationId) {
+    return request("/api/whatsapp/organizations/" + encodeURIComponent(organizationId) + "/routine-replies", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contactWaId, enabled, ...(enabled && conversationId && { conversationId }) })
+    });
+}

@@ -7,6 +7,7 @@ import {ArrowLeft,Building2,CheckCircle2,Clock3,ExternalLink,
  AlertTriangle,Palette,BriefcaseBusiness,FileText} from "lucide-react";
 import Navbar from "../../components/Navbar";
 import UserMenu from "../../components/UserMenu";
+import WhatsAppRoutineReplies from "./WhatsAppRoutineReplies";
 import CompanyDocuments from "./CompanyDocuments";
 import DocumentScopeSwitcher from "../../components/DocumentScopeSwitcher";
 import {
@@ -186,6 +187,7 @@ export default function CompanyWorkspace(){
       <span>Ta przestrzeń posiada własne zadania i dostęp zespołu. Istniejące faktury KSeF, historia, agent finansowy i rozmowy ze starego konta nie są tu jeszcze przeniesione ani współdzielone. Nie traktuj widoku osobistego jako finansów tej firmy.</span>
      </div>
     </section>
+    <WhatsAppRoutineReplies key={id} organizationId={id}/>
     <section aria-label="Pulpit firmy" className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
      {[
       {label:"Otwarte zadania",value:openTasks.length,detail:"Do realizacji",icon:BriefcaseBusiness},

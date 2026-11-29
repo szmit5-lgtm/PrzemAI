@@ -240,6 +240,7 @@ async function main() {
     process.env.WHATSAPP_OUTBOUND_ENABLED = "true";
     process.env.WHATSAPP_AUTO_REPLY_ENABLED = "true";
     process.env.WHATSAPP_ACCESS_TOKEN = "synthetic-only";
+    assert.equal((await authenticated("/routine-replies/status", other, { contactWaId: contact })).status, 403);
     assert.equal((await authenticated("/routine-replies", other, { contactWaId: contact, enabled: true }, "PUT")).status, 403);
     assert.equal((await authenticated("/routine-replies", owner, { contactWaId: contact, enabled: true, conversationId }, "PUT")).status, 200);
     const beforePrompt = prompts.length;
@@ -253,6 +254,9 @@ async function main() {
     assert.match(outgoing.at(-1).text.body, /asystent PrzemAI/);
     assert.equal(prompts.length, beforePrompt);
     const automatic = await db.whatsAppMessage.findUnique({ where: { externalMessageId: hello.id } });
+    const responseStatus = await authenticated("/routine-replies/status", owner, { contactWaId: contact });
+    assert.equal(responseStatus.status, 200);
+    assert.equal((await responseStatus.json()).conversationId, conversationId);
     assert.equal(automatic.draftState, "READY");
     assert.equal(automatic.metadata.sharedId, conversationId);
     const storedReply = await db.chatMessage.findUnique({ where: { id: automatic.metadata.chatReplyId } });
@@ -261,6 +265,8 @@ async function main() {
     const bindings = await db.history.findMany({ where: { userId: owner.id, type: "WHATSAPP_BINDING" } });
     assert.equal(bindings.length, 1);
     assert.equal(bindings[0].report.autoReplyUntil, null);
+    const afterStop = await authenticated("/routine-replies/status", owner, { contactWaId: contact });
+    assert.equal((await afterStop.json()).enabled, false);
     assert.equal(outgoing.length, 2);
 
     console.log("WhatsApp webhook and shared WWW–Telegram–WhatsApp thread E2E passed");

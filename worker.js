@@ -1,5 +1,8 @@
 require("dotenv").config();
 
+if (process.env.PRZEMAI_RESTORE_MODE === "true")
+  throw new Error("WORKER_BLOCKED_ON_RESTORE");
+
 const prisma = require("./lib/prisma");
 const AgentRunner = require("./core/agents/AgentRunner");
 const AgentService = require("./api/services/AgentService");

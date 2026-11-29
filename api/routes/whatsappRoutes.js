@@ -5,7 +5,7 @@ const prisma = require("../../lib/prisma");
 const verifyToken = require("../middleware/verifyToken");
 const { evaluateOutbound } = require("../services/WhatsAppPolicy");
 const { OrganizationService } = require("../services/OrganizationService");
-const { PAIRING, createLink, redeemLink, linkedUserId, prepareDraft } = require("../services/WhatsAppChatService");
+const { PAIRING, createLink, redeemLink, linkedUserId, getBinding, prepareDraft } = require("../services/WhatsAppChatService");
 const { MESSAGE_ID, applyDeliveryStatus, approveAndSend, draftDigest } = require("../services/WhatsAppOutboundService");
 const { OPT_OUT, autoEnabled, autoReply, routineReply, updateConsent } = require("../services/WhatsAppRoutineReply");
 const router = express.Router();
@@ -235,6 +235,26 @@ router.post("/organizations/:organizationId/draft-preview", verifyToken, async (
     if (error.status === 403 || error.status === 409) return res.sendStatus(error.status);
     console.error("WhatsApp draft preview failed:", error?.code || "UNKNOWN");
     return res.status(503).json({ success: false, error: "Podgląd szkicu niedostępny." });
+  }
+});
+
+router.post("/organizations/:organizationId/routine-replies/status", verifyToken, async (req, res) => {
+  const { organizationId } = req.params;
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const contactWaId = req.body?.contactWaId;
+  if (typeof contactWaId !== "string" || !/^\d{6,20}$/.test(contactWaId)) return res.sendStatus(400);
+  if (!phoneNumberId || organizationId !== process.env.WHATSAPP_ORGANIZATION_ID) return res.sendStatus(403);
+  try {
+    await new OrganizationService({ db: prisma }).membership(req.user.id, organizationId);
+    const binding = await getBinding(prisma, { organizationId, phoneNumberId, contactWaId });
+    if (!binding || binding.userId !== req.user.id) return res.sendStatus(403);
+    const expiresAt = binding.report.autoReplyUntil || null;
+    return res.json({ success: true, available: autoEnabled(),
+      enabled: Date.parse(expiresAt) > Date.now(), expiresAt, conversationId: binding.report.autoReplyThreadId || null });
+  } catch (error) {
+    if (error.status === 403) return res.sendStatus(403);
+    console.error("[WhatsApp] Automatic reply status failed", error.code || error.name);
+    return res.sendStatus(503);
   }
 });
 

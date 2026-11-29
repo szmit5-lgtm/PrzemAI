@@ -1,0 +1,77 @@
+"use strict";
+
+const { checkMigrations } = require("./preflightP1");
+
+const ID = /^\d{15,22}$/;
+const OUTBOUND_SWITCHES = [
+  "TELEGRAM_NOTIFICATIONS_ENABLED", "TELEGRAM_WEBHOOK_AUTO_REGISTER",
+  "WHATSAPP_OUTBOUND_ENABLED", "WHATSAPP_AUTO_REPLY_ENABLED",
+  "KSEF_SYNC_ENABLED", "KSEF_DEHERUS_SYNC_ENABLED", "KSEF_OWNER_BOOT_RUN",
+  "DEKONICA_MAIL_REVIEW_ONCE", "CLAUDE_DEV_ENABLED"
+];
+const INTEGRATION_SECRETS = [
+  "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "TELEGRAM_TOKEN", "TELEGRAM_WEBHOOK_SECRET",
+  "WHATSAPP_ACCESS_TOKEN", "DEKONICA_MAIL_PASSWORD", "WHATSAPP_APP_SECRET"
+];
+
+function validateEnvironment(phase, env) {
+  if (!["restore-before", "restore-after", "worker"].includes(phase))
+    throw new Error("INVALID_ISOLATION_PHASE");
+  const expected = env.PRZEMAI_EXPECTED_CLUSTER_ID || "";
+  const production = env.PRZEMAI_PRODUCTION_CLUSTER_ID || "";
+  const restore = phase !== "worker";
+  if (!ID.test(expected) || !ID.test(production) || !env.PRZEMAI_EXPECTED_DATABASE_NAME ||
+      (restore ? expected === production : expected !== production))
+    throw new Error("INVALID_CLUSTER_ATTESTATION");
+  if (restore && (env.PRZEMAI_RESTORE_MODE !== "true" || env.OPENAI_DAILY_REQUEST_LIMIT !== "0" ||
+      env.OPENAI_MONTHLY_BUDGET_PLN !== "0" || INTEGRATION_SECRETS.some(key => env[key]) ||
+      OUTBOUND_SWITCHES.some(key => env[key] && env[key] !== "false")))
+    throw new Error("RESTORE_EXTERNAL_INTEGRATIONS_NOT_ISOLATED");
+  if (!restore && (env.PRZEMAI_RESTORE_MODE === "true" || env.PRZEMAI_WORKER_CUTOVER !== "approved"))
+    throw new Error("WORKER_CUTOVER_NOT_APPROVED");
+  return expected;
+}
+
+async function checkIsolation(db, phase, env = process.env) {
+  const expected = validateEnvironment(phase, env);
+  return db.$transaction(async tx => {
+    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+    const [identity] = await tx.$queryRaw`
+      SELECT current_database() AS name, system_identifier::text AS cluster
+      FROM pg_control_system()
+    `;
+    if (identity?.name !== env.PRZEMAI_EXPECTED_DATABASE_NAME || identity.cluster !== expected)
+      throw new Error("CONNECTED_DATABASE_DOES_NOT_MATCH_ATTESTATION");
+    const [queues] = await tx.$queryRaw`
+      SELECT
+        (SELECT count(*)::int FROM "Task" WHERE "source" IN ('AGENT','GENERAL_AGENT') AND "status" = 'TODO') AS queued,
+        (SELECT count(*)::int FROM "Task" WHERE "source" IN ('AGENT','GENERAL_AGENT') AND "status" = 'IN_PROGRESS') AS running,
+        (SELECT count(*)::int FROM "Agent" WHERE "status" = 'RUNNING') AS "runningAgents",
+        (SELECT count(*)::int FROM "History" WHERE "type" = 'KALDEVA_SALES' AND "report"->>'status' = 'queued') AS "queuedSales",
+        (SELECT count(*)::int FROM "History" WHERE "type" = 'KALDEVA_SALES' AND "report"->>'status' = 'running') AS "runningSales"
+    `;
+    if (phase === "worker" && (queues.running || queues.runningAgents || queues.runningSales))
+      throw new Error("PRODUCTION_QUEUE_HAS_IN_FLIGHT_WORK");
+    const pending = await checkMigrations(tx, phase === "restore-before" ? "before" : "after");
+    return { phase, isolated: phase !== "worker", queues, pending };
+  });
+}
+
+async function main() {
+  const phase = process.argv[2];
+  validateEnvironment(phase, process.env);
+  const db = require("../lib/prisma");
+  try { console.log(JSON.stringify(await checkIsolation(db, phase))); }
+  finally { await db.$disconnect(); }
+}
+
+function safeError(error) {
+  return /^[A-Z][A-Z0-9_]{2,80}$/.test(error.message) ? error.message : error.code || "ISOLATION_CHECK_FAILED";
+}
+
+if (require.main === module) main().catch(error => {
+  console.error(safeError(error));
+  process.exitCode = 1;
+});
+
+module.exports = { checkIsolation, validateEnvironment, safeError };

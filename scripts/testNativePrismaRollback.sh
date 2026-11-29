@@ -42,16 +42,30 @@ echo "Generating candidate client and applying candidate migrations"
 ./node_modules/.bin/prisma migrate deploy
 ./node_modules/.bin/prisma migrate status
 echo "Starting previous P0 API and worker with AI disabled"
-(
-  cd "$scratch"
-  exec env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" PORT=3917 JWT_SECRET=local-rollback-only OPENAI_DAILY_REQUEST_LIMIT=0 WHATSAPP_APP_SECRET=local-wa-only WHATSAPP_ORGANIZATION_ID=rollback-org WHATSAPP_PHONE_NUMBER_ID=700 node server.js
-) > "$scratch/api.log" 2>&1 &
-api_pid=$!
-(
-  cd "$scratch"
-  exec env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" WORKER_OWNER_USER_ID=rollback-fixture OPENAI_DAILY_REQUEST_LIMIT=0 node worker.js
-) > "$scratch/worker.log" 2>&1 &
-worker_pid=$!
+if [[ ${PRZEMAI_TEST_ROLLBACK_IMAGE:-} ]]; then
+  (
+    exec docker run --rm --network host -e DATABASE_URL -e PORT=3917 -e JWT_SECRET=local-rollback-only \
+      -e OPENAI_DAILY_REQUEST_LIMIT=0 -e WHATSAPP_APP_SECRET=local-wa-only \
+      -e WHATSAPP_ORGANIZATION_ID=rollback-org -e WHATSAPP_PHONE_NUMBER_ID=700 "$PRZEMAI_TEST_ROLLBACK_IMAGE"
+  ) > "$scratch/api.log" 2>&1 &
+  api_pid=$!
+  (
+    exec docker run --rm --network host -e DATABASE_URL -e WORKER_OWNER_USER_ID=rollback-fixture \
+      -e OPENAI_DAILY_REQUEST_LIMIT=0 "$PRZEMAI_TEST_ROLLBACK_IMAGE" node worker.js
+  ) > "$scratch/worker.log" 2>&1 &
+  worker_pid=$!
+else
+  (
+    cd "$scratch"
+    exec env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" PORT=3917 JWT_SECRET=local-rollback-only OPENAI_DAILY_REQUEST_LIMIT=0 WHATSAPP_APP_SECRET=local-wa-only WHATSAPP_ORGANIZATION_ID=rollback-org WHATSAPP_PHONE_NUMBER_ID=700 node server.js
+  ) > "$scratch/api.log" 2>&1 &
+  api_pid=$!
+  (
+    cd "$scratch"
+    exec env -i PATH="$PATH" DATABASE_URL="$DATABASE_URL" WORKER_OWNER_USER_ID=rollback-fixture OPENAI_DAILY_REQUEST_LIMIT=0 node worker.js
+  ) > "$scratch/worker.log" 2>&1 &
+  worker_pid=$!
+fi
 for i in {1..50}; do
   if curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:3917/health >/dev/null 2>&1 &&
       grep -q '\[Worker\] Cycle' "$scratch/worker.log"; then break; fi

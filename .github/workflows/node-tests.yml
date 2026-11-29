@@ -31,6 +31,17 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      restore:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,10 +70,14 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/przemai_p0_e2e_ci
           PRZEMAI_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          PRZEMAI_TEST_RESTORE_CONTAINER: ${{ job.services.restore.id }}
+          PRZEMAI_TEST_RESTORE_PORT: '5433'
+          PRZEMAI_TEST_ROLLBACK_IMAGE: ${{ github.ref_name == 'release/przemai-p1-candidate' && 'przemai-rollback:f04909be' || '' }}
         run: |
           set -o pipefail
           log=$(mktemp)
           if ! {
+            { [[ -z "$PRZEMAI_TEST_ROLLBACK_IMAGE" ]] || bash scripts/buildP1RollbackImage.sh; } &&
             bash scripts/testProductionCutover.sh &&
             bash scripts/testNativePrismaRollback.sh &&
             node scripts/testReleaseIntegrationE2E.js &&
@@ -84,3 +99,19 @@ jobs:
         run: npm test
       - name: Run frontend and API tests
         run: node --test frontend/tests/*.test.mjs api/tests/*.test.js
+      - name: Archive the tested rollback image
+        if: github.event_name == 'push' && github.ref_name == 'release/przemai-p1-candidate'
+        run: |
+          set -o pipefail
+          docker save przemai-rollback:f04909be | gzip -1 > "$RUNNER_TEMP/przemai-rollback-f04909be.tar.gz"
+          cd "$RUNNER_TEMP"
+          sha256sum przemai-rollback-f04909be.tar.gz > przemai-rollback-f04909be.sha256
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref_name == 'release/przemai-p1-candidate'
+        with:
+          name: przemai-rollback-f04909be
+          path: |
+            ${{ runner.temp }}/przemai-rollback-f04909be.tar.gz
+            ${{ runner.temp }}/przemai-rollback-f04909be.sha256
+          retention-days: 1
+          compression-level: 0
