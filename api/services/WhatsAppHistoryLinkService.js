@@ -88,8 +88,8 @@ async function mirror({ db, organizationId, phoneNumberId, contact, messageId, t
         title: "Wiadomość WhatsApp", filename: "", report: { organizationId, phoneNumberId, contact,
           conversationId: link.conversationId, state: "RECEIVED", ...(media && { media }) } } });
       await tx.chatConversation.updateMany({
-      where: { id: link.conversationId, userId: binding.userId, archivedAt: null, lastMessageAt: { lt: receivedAt } },
-      data: { lastMessageAt: receivedAt }
+        where: { id: link.conversationId, userId: binding.userId, archivedAt: null, lastMessageAt: { lt: receivedAt } },
+        data: { lastMessageAt: receivedAt }
       });
     }
     return true;
@@ -161,4 +161,4 @@ async function unlink({ db, userId, organizationId, phoneNumberId, contact }) {
   } });
 }
 
-module.exports = { issue, mirror, draft, status, unlink, isPairingText: text => typeof text === "string" && text.trim().toUpperCase().startsWith(PREFIX) };
+module.exports = { INBOUND, issue, mirror, draft, status, unlink, isPairingText: text => typeof text === "string" && text.trim().toUpperCase().startsWith(PREFIX) };

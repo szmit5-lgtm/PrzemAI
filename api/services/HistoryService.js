@@ -1,5 +1,7 @@
 const prisma = require("../../lib/prisma");
 
+const { INBOUND } = require("./WhatsAppHistoryLinkService");
+
 class HistoryService {
 
     async create(data) {
@@ -30,7 +32,8 @@ class HistoryService {
 
             where: {
 
-                userId
+                userId,
+                type: { not: INBOUND }
 
             },
 
@@ -61,7 +64,8 @@ class HistoryService {
             where: {
 
                 id,
-                userId
+                userId,
+                type: { not: INBOUND }
 
             }
 
@@ -76,7 +80,8 @@ class HistoryService {
             where: {
 
                 id,
-                userId
+                userId,
+                type: { not: INBOUND }
 
             }
 

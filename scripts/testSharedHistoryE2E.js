@@ -23,6 +23,7 @@ async function main() {
   app.use(express.json({ verify: (req, _res, bytes) => { req.rawBody = Buffer.from(bytes); } }));
   app.use("/api/whatsapp", require("../api/routes/whatsappRoutes"));
   app.use("/api/telegram", require("../api/routes/telegramRoutes"));
+  app.use("/api/history", require("../api/routes/historyRoutes"));
   app.use("/api/chat", require("../api/routes/chatRoutes"));
   const server = app.listen(0, "127.0.0.1");
   try {
@@ -110,6 +111,14 @@ async function main() {
       for (const text of ["Tekst z WWW", "Tekst z WhatsApp", "Tekst z Telegrama"]) assert.ok(user.includes(text));
       return "Szkic syntetyczny do akceptacji.";
     };
+    const privateSource = await db.history.findFirst({
+      where: { userId: owner.id, type: "WHATSAPP_THREAD_INBOUND" }, select: { id: true }
+    });
+    assert.ok(privateSource);
+    const analyses = await (await authenticated(owner, "/history", "GET")).json();
+    assert.ok(analyses.items.every(item => item.id !== privateSource.id));
+    assert.equal((await authenticated(owner, "/history/" + privateSource.id, "GET")).status, 404);
+
     const route = "/whatsapp/organizations/" + org.id + "/history-draft";
     const draftRequest = { conversationId: thread.id, turnId: conversation.messages[1].id };
     const draft = await authenticated(owner, route, "POST", draftRequest);
