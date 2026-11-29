@@ -24,7 +24,10 @@ function Candidate({item,onConfirm}) {
     <p className="text-sm font-bold">{item.invoiceNumber||"Faktura bez numeru"}</p>
     <p className="mt-1 text-xs text-slate-300">{kind[item.direction]} · {item.contractor||"Kontrahent"} · {item.invoiceDate}</p>
    </div>
-   <p className="text-lg font-bold tabular-nums">{money(item.grossAmount,item.currency)}</p>
+   <div className="text-right">
+    <p className="text-lg font-bold tabular-nums">{money(item.grossAmount,item.currency)} brutto</p>
+    {item.outstandingAmount!=null&&<p className="text-xs text-slate-300">{money(item.outstandingAmount,item.currency)} do rozliczenia</p>}
+   </div>
   </div>
   <div className="mt-3 rounded-lg border border-cyan-400/15 bg-cyan-500/5 p-3 text-sm">
    <p>Operacja z dnia <strong>{item.bookedAt}</strong> · rachunek •••• {item.accountSuffix}</p>

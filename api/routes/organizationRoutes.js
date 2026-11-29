@@ -5,7 +5,7 @@ const prisma = require("../../lib/prisma");
 const verifyToken = require("../middleware/verifyToken");
 const {OrganizationService,OrganizationError}=require("../services/OrganizationService");
 const service=new OrganizationService();
-const {OrganizationFinanceService}=require("../services/OrganizationFinanceService");
+const {OrganizationFinanceService,ksefDocPredicate}=require("../services/OrganizationFinanceService");
 const financeService=new OrganizationFinanceService();
 const {OrganizationInvestmentFinanceService}=require("../services/OrganizationInvestmentFinanceService");
 const investmentFinance=new OrganizationInvestmentFinanceService();
@@ -136,7 +136,24 @@ const handler=fn=>async(req,res)=>{
   }
 };
 router.get("/:id/bank/activity/:year/:month",verifyToken,
- handler(req=>bankMonthly.activity(req.user.id,req.params.id,req.params.year,req.params.month,req.query)));
+ handler(async req=>{
+  const organizationId=req.params.id;
+  const result=await bankMonthly.activity(req.user.id,organizationId,req.params.year,req.params.month,req.query);
+  const ids=result.items.filter(row=>row.reviewStatus==="INVOICE_CONFIRMED").map(row=>row.id);
+  if(!ids.length)return result;
+  let link;
+  try{link=await financeService.accessible(req.user.id,organizationId);}
+  catch(error){
+   if(error instanceof OrganizationError&&[403,404].includes(error.status))return result;
+   throw error;
+  }
+  const payments=await prisma.invoicePayment.findMany({
+   where:{organizationId,bankTransactionId:{in:ids},invoice:ksefDocPredicate(link.ownerUserId,link.nip)},
+   select:{bankTransactionId:true,invoice:{select:{invoiceNumber:true,issueDate:true,netAmount:true,grossAmount:true,vatAmount:true,currency:true}}}
+  });
+  const invoices=new Map(payments.map(row=>[row.bankTransactionId,row.invoice]));
+  return {...result,items:result.items.map(row=>invoices.has(row.id)?{...row,invoice:invoices.get(row.id)}:row)};
+ }));
 router.get("/:id/finance/settlements/:year",verifyToken,
  handler(req=>settlements.report(req.user.id,req.params.id,req.params.year)));
 router.post("/:id/finance/settlements/:invoiceId/payments",verifyToken,

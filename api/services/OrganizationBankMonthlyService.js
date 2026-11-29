@@ -107,7 +107,7 @@ class OrganizationBankMonthlyService{
     bookedAt:{gte:startOfMonth(year,month),lt:nextMonth(year,month)},
     amount:direction==="inflows"?{gt:0}:{lt:0}},
    orderBy:[{bookedAt:"desc"},{id:"desc"}],skip:offset,take:51,
-   select:{id:true,bookedAt:true,amount:true,description:true,counterparty:true,
+   select:{id:true,bookedAt:true,amount:true,description:true,counterparty:true,reviewStatus:true,
     bankAccount:{select:{accountType:true}}}
   });
   return {items:rows.slice(0,50).map(({bankAccount,...row})=>({...row,amount:money(toCents(row.amount)),

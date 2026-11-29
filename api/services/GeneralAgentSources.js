@@ -111,7 +111,7 @@ class GeneralAgentSources {
         if (![403, 404, 413].includes(error.status)) throw error;
       }
       const financialReports = [];
-      if (access.invoices && access.bank && /\b(sald\w*|rozlicz\w*|platnos\w*|zaplac\w*|niezaplac\w*|prognoz\w*|nalezn\w*|zobowiaz\w*|przetermin\w*|stal\w*|invalid xml)\b/.test(normalize(text))) {
+      if (access.invoices && access.bank && /\b(sald\w*|rozlicz\w*|platnos\w*|zaplac\w*|niezaplac\w*|prognoz\w*|przeplyw\w*|plynnosc\w*|nalezn\w*|zobowiaz\w*|przetermin\w*|stal\w*|invalid xml)\b/.test(normalize(text))) {
         try {
           const report = await this.settlements.report(userId, organizationId, year || new Date().getUTCFullYear());
           financialReports.push({ year: report.year, asOf: report.asOf, summary: report.summary,

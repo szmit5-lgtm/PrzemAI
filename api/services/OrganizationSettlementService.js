@@ -24,8 +24,8 @@ function side(invoice, nip) {
 
 function settlement(invoice, organizationId, today) {
   const correction = invoice.correctionLink?.organizationId === organizationId;
-  const payments = invoice.verifiedPayments.filter(row => day(row.bankTransaction.bookedAt) <= today);
-  const adjustments = invoice.appliedCorrections.filter(row => day(row.correction.issueDate) <= today);
+  const payments = (invoice.verifiedPayments || []).filter(row => day(row.bankTransaction.bookedAt) <= today);
+  const adjustments = (invoice.appliedCorrections || []).filter(row => day(row.correction.issueDate) <= today);
   const gross = invoice.grossAmount == null ? null : cents(invoice.grossAmount);
   const adjusted = gross === null ? null : gross + adjustments.reduce((sum, row) => sum + cents(row.correction.grossAmount), 0n);
   const vat = cents(invoice.vatAmount) + adjustments.reduce((sum, row) => sum + cents(row.correction.vatAmount), 0n);
@@ -275,4 +275,4 @@ class OrganizationSettlementService {
   }
 }
 
-module.exports = { OrganizationSettlementService, settlement };
+module.exports = { OrganizationSettlementService, settlement, relations, todayInPoland };

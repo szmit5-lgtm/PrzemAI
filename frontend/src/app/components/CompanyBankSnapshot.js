@@ -2,7 +2,8 @@
 import {useEffect,useMemo,useState} from "react";
 import Link from "next/link";
 import {ArrowUpRight,Landmark,Wallet,ShieldCheck,RefreshCw} from "lucide-react";
-import {getOrganizationBankSummary} from "@/lib/api";
+import BankOperationRows from "./BankOperationRows";
+import {getOrganizationBankSummary,getOrganizationBankActivity} from "@/lib/api";
 
 const cents=value=>{
  const match=/^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(value??"").trim());
@@ -26,6 +27,45 @@ function summarize(accounts,kind){
  return {amount:values.reduce((a,b)=>a+b,0n),date:timestamps[0],accounts:selected.length};
 }
 function formatDate(date){if(!date)return null;const [y,m,d]=date.split("-");return d+"."+m+"."+y;}
+function RecentOperations({ companyId, openingMonth }) {
+ const [month,setMonth]=useState(openingMonth);
+ const [selection,setSelection]=useState(null);
+ const [result,setResult]=useState(null);
+ const [error,setError]=useState("");
+ useEffect(()=>{
+  if(!selection)return;
+  let active=true;
+  const [year,monthNumber]=selection.month.split("-").map(Number);
+  getOrganizationBankActivity(companyId,year,monthNumber,{currency:"PLN",direction:selection.direction})
+   .then(({data})=>{
+    if(!Array.isArray(data?.items))throw new Error("Nieprawidłowa odpowiedź banku.");
+    if(active)setResult(data);
+   }).catch(failure=>{if(active)setError(failure.message);});
+  return()=>{active=false;};
+ },[companyId,selection]);
+ function select(direction) {
+  setError("");setResult(null);setSelection({month,direction});
+ }
+ return <div className="mt-4 border-t border-white/10 pt-4">
+  <h3 className="font-semibold">Operacje bankowe · PLN</h3>
+  <div className="mt-2 flex flex-wrap items-end gap-2">
+   <label className="grid gap-1 text-sm">Miesiąc wyciągu
+    <input type="month" className="min-h-11 rounded-lg border border-white/15 bg-[#101d33] px-3"
+     value={month} onChange={event=>{setMonth(event.target.value);setSelection(null);setResult(null);setError("");}}/>
+   </label>
+   {[["inflows","Pokaż wpływy"],["outflows","Pokaż wydatki"]].map(([direction,label])=>
+    <button key={direction} type="button" aria-pressed={selection?.direction===direction} disabled={!month}
+     className="min-h-11 rounded-lg border border-white/15 px-3 text-sm disabled:opacity-50" onClick={()=>select(direction)}>
+     {label}
+    </button>)}
+  </div>
+  {selection&&<div aria-live="polite" className="mt-2">
+   {error?<p role="alert" className="text-rose-300">{error}</p>:!result?<p role="status">Pobieranie operacji…</p>:
+    result.items.length?<BankOperationRows items={result.items}/>:<p>Brak zaimportowanych operacji w tym miesiącu.</p>}
+   {result?.hasMore&&<Link href={"/company/"+encodeURIComponent(companyId)+"/bank/reports#cashflow"} className="text-sm text-cyan-200 underline">Pokaż zestawienie ze stronicowaniem</Link>}
+  </div>}
+ </div>;
+}
 export default function CompanyBankSnapshot({company,refreshKey=0}){
  const [items,setItems]=useState([]);
  const [loading,setLoading]=useState(false);
@@ -105,6 +145,10 @@ export default function CompanyBankSnapshot({company,refreshKey=0}){
       " ••••"+x.ibanSuffix+": "+(cents(x.balance)===null?"brak salda":showMoney(cents(x.balance)))+
       (x.balanceDate?" ("+formatDate(String(x.balanceDate).slice(0,10))+")":""))).join(" · ")}
     </p>}
+    {plnAccounts.length>0&&<RecentOperations key={id} companyId={id}
+     openingMonth={plnAccounts.map(row=>row.balanceDate?.slice(0,7)).filter(Boolean).sort().at(-1) ||
+      new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Warsaw",year:"numeric",month:"2-digit",day:"2-digit"})
+       .format(new Date()).slice(0,7)}/>}
    </>}
  </section>;
 }

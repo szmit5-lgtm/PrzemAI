@@ -5,6 +5,7 @@ import {useParams} from "next/navigation";
 import {ArrowLeft,Landmark,RefreshCw,ShieldCheck,Wallet,FileSpreadsheet,Info} from "lucide-react";
 import Navbar from "../../../../components/Navbar";
 import UserMenu from "../../../../components/UserMenu";
+import BankOperationRows from "../../../../components/BankOperationRows";
 import {getOrganization,getOrganizationBankMonthlyReport,getOrganizationBankActivity} from "@/lib/api";
 
 const MONTHS=["Styczeń","Luty","Marzec","Kwiecień","Maj","Czerwiec",
@@ -59,14 +60,7 @@ function CashflowChart({id,year,months}){
    <h4 className="font-semibold">{selection.direction==="inflows"?"Wpływy":"Wydatki"} · {MONTHS[selection.month-1]}</h4>
    {error?<p role="alert" className="text-rose-200">{error}</p>:!result?<p>Wczytywanie operacji…</p>:
     result.items.length===0?<p>Brak operacji w tym okresie.</p>:
-    <ul className="mt-2 divide-y divide-white/10 text-sm">
-     {result.items.map(row=><li key={row.id} className="flex flex-wrap justify-between gap-2 py-2">
-      <span>{row.bookedAt.slice(0,10)} · {row.counterparty||row.description||"Operacja bankowa"}
-       {row.counterparty&&row.description&&<span className="block text-slate-400">{row.description}</span>}
-      </span>
-      <span>{money(row.amount)} · {accountType(row.accountType)}</span>
-     </li>)}
-    </ul>}
+    <BankOperationRows items={result.items}/>}
    {selection.offset>0&&<button type="button" className="mr-4 underline" onClick={()=>select(selection.month,selection.direction,selection.offset-50)}>Wstecz</button>}
    {result?.hasMore&&<button type="button" className="underline" onClick={()=>select(selection.month,selection.direction,selection.offset+50)}>Dalej</button>}
   </div>}

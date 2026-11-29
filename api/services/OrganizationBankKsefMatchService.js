@@ -3,14 +3,15 @@ const prisma=require("../../lib/prisma");
 const {OrganizationError}=require("./OrganizationService");
 const {OrganizationFinanceService,ksefDocPredicate}=require("./OrganizationFinanceService");
 const {OrganizationBankAccessService}=require("./OrganizationBankAccessService");
-const {suggestMatches,MAX_INVOICES,MAX_OPERATIONS}=require("./BankKsefMatchEngine");
+const {settlement,relations,todayInPoland}=require("./OrganizationSettlementService");
+const {suggestMatches,amountCents,displayMoney,MAX_INVOICES,MAX_OPERATIONS}=require("./BankKsefMatchEngine");
 
 class OrganizationBankKsefMatchService{
  constructor({db=prisma,finance=new OrganizationFinanceService({db}),
   bankAccess=new OrganizationBankAccessService({db})}={}){
   this.db=db;this.finance=finance;this.bankAccess=bankAccess;
  }
- async review(userId,organizationId,yearInput){
+ async review(userId,organizationId,yearInput,asOf=new Date()){
   // Both permissions MUST be checked: a KSeF link alone must not
   // reveal bank transactions, and a bank grant cannot reveal KSeF.
   const link=await this.finance.accessible(userId,organizationId);
@@ -30,7 +31,7 @@ class OrganizationBankKsefMatchService{
     select:{id:true,source:true,direction:true,invoiceNumber:true,
      issueDate:true,
      grossAmount:true,vatAmount:true,currency:true,sellerName:true,buyerName:true,
-     sellerNip:true,buyerNip:true,correctionLink:{select:{organizationId:true,invoiceId:true}}},
+     sellerNip:true,buyerNip:true,invoiceType:true,dueDate:true,...relations(organizationId)},
     orderBy:[{issueDate:"asc"},{id:"asc"}],take:MAX_INVOICES+1
    }),
    this.db.bankTransaction.findMany({
@@ -44,13 +45,25 @@ class OrganizationBankKsefMatchService{
   ]);
   if(invoices.length>MAX_INVOICES||operations.length>MAX_OPERATIONS)
    throw new OrganizationError("Za dużo danych w raporcie. Import i rozliczenie wymagają podziału na mniejsze partie.",413);
-  const result=suggestMatches(invoices,operations,link.nip);
-  const linked=new Map(invoices.filter(row=>row.correctionLink?.organizationId===organizationId)
-   .map(row=>[row.id,row.correctionLink.invoiceId]));
-  for(const row of [...result.proposed,...result.conflicts]){
-   const original=linked.get(row.invoiceId);
-   if(original&&Number(row.grossAmount)<0)row.refundInvoiceId=original;
-  }
+  const today=todayInPoland(asOf);
+  const balances=new Map(invoices.map(row=>[row.id,settlement(row,organizationId,today)]));
+  const eligible=invoices.flatMap(row=>{
+   const current=balances.get(row.id);
+   if(current.status==="CORRECTION_APPLIED"){
+    const original=balances.get(row.correctionLink.invoiceId);
+    const amount=amountCents(row.grossAmount);
+    if(original?.open==null||original.open>=0n||amount==null||amount>=0n||row.issueDate.toISOString().slice(0,10)>today) return [];
+    return [{...row, matchingAmount:displayMoney(amount>original.open?amount:original.open),
+     refundInvoiceId:row.correctionLink.invoiceId}];
+   }
+   if(current.open==null||current.open<=0n||current.status==="CORRECTION_REVIEW")return [];
+   const direction=row.direction==="INCOMING"?-1n:1n;
+   const paidVat=current.payments.reduce((sum,{bankTransaction:payment})=>sum+
+    (payment.bankAccount.accountType==="VAT"?amountCents(payment.amount)*direction:0n),0n);
+   return [{...row,matchingAmount:displayMoney(current.open),
+    matchableVat:displayMoney(current.vat>paidVat?current.vat-paidVat:0n)}];
+  });
+  const result=suggestMatches(eligible,operations.filter(row=>row.bookedAt.toISOString().slice(0,10)<=today),link.nip);
   return {organizationId,year,source:"KSEF_BANK_SUGGESTIONS",...result};
  }
 }

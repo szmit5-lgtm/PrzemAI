@@ -79,7 +79,7 @@ function suggestMatches(invoices,operations,companyNip,{maxSuggestions=MAX_SUGGE
   const inbound=inv.buyerNip===companyNip&&inv.sellerNip!==companyNip;
   const outbound=inv.sellerNip===companyNip&&inv.buyerNip!==companyNip;
   if(!((inbound&&inv.direction==="INCOMING")||(outbound&&inv.direction==="OUTGOING")))continue;
-  const cents=amountCents(inv.grossAmount);
+  const cents=amountCents(inv.matchingAmount??inv.grossAmount);
   if(cents===null||cents===0n||!/^[A-Z]{3}$/.test(String(inv.currency||"")))continue;
   const issued=day(inv.issueDate);
   if(issued===null)continue;
@@ -105,7 +105,7 @@ function suggestMatches(invoices,operations,companyNip,{maxSuggestions=MAX_SUGGE
    const partial=transactionAmount!==expected||vat;
    if(partial){
     if(!exact||cents<=0n||absolute>cents||
-       (vat&&absolute>(amountCents(inv.vatAmount)??0n)))continue;
+       (vat&&absolute>(amountCents(inv.matchableVat??inv.vatAmount)??0n)))continue;
    }else if(!exact&&(cents<0n||!confidenceName(inv,tx)))continue;
    matching.push({invoice:inv,transaction:tx,partial,
     reason:vat?"VAT_REFERENCE":partial?"PARTIAL_REFERENCE":exact?"INVOICE_NUMBER_AMOUNT_DATE":"AMOUNT_DATE_COUNTERPARTY",
@@ -126,6 +126,8 @@ function suggestMatches(invoices,operations,companyNip,{maxSuggestions=MAX_SUGGE
    direction:c.invoice.direction,invoiceDate:new Date(c.invoice.issueDate).toISOString().slice(0,10),
    contractor:c.invoice.direction==="INCOMING"?c.invoice.sellerName:c.invoice.buyerName,
    currency:c.invoice.currency,grossAmount:displayMoney(amountCents(c.invoice.grossAmount)),
+   outstandingAmount:displayMoney(amountCents(c.invoice.matchingAmount??c.invoice.grossAmount)),
+   ...(c.invoice.refundInvoiceId&&{refundInvoiceId:c.invoice.refundInvoiceId}),
    transactionId:c.transaction.id,accountType:c.transaction.bankAccount.accountType,bookedAt:new Date(c.transaction.bookedAt).toISOString().slice(0,10),
    accountSuffix:c.transaction.bankAccount.iban.slice(-4),
    transactionAmount:displayMoney(amountCents(c.transaction.amount)),

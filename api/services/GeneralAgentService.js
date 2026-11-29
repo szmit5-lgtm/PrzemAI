@@ -12,7 +12,7 @@ const {
 const GeneralAgentSources = require("./GeneralAgentSources");
 
 const DOMAIN = {
-  financial: /\b(faktur\w*|ksef|finans\w*|vat|koszt\w*|przychod\w*|sald\w*|wplyw\w*|wydatk\w*|wyciag\w*|zobowiaz\w*|nalezn\w*|marz\w*|prognoz\w*|rentownosc\w*|wydal\w*|wplaty|platnos\w*)\b|\b(?:fv|fs) \d/,
+  financial: /\b(faktur\w*|ksef|finans\w*|vat|koszt\w*|przychod\w*|sald\w*|wplyw\w*|przeplyw\w*|plynnosc\w*|wydatk\w*|wyciag\w*|zobowiaz\w*|nalezn\w*|marz\w*|prognoz\w*|rentownosc\w*|wydal\w*|wplaty|platnos\w*)\b|\b(?:fv|fs) \d/,
   document: /\b(dokument\w*|umow\w*|aneks\w*|zalacznik\w*)\b/,
   investment: /\b(inwestyc\w*|rentownosc\w*|deweloper\w*|pum|budow\w*|postep prac)\b/
 };

@@ -133,3 +133,22 @@ test("suggestions remain read-only and confirmation uses a separate authenticate
  assert.match(client,/getOrganizationBankKsefMatches\(orgId,year\)/);
  assert.doesNotMatch(svc,/\.updateMany\(|\.create\(|\.deleteMany\(/);
 });
+
+test("settled invoices, unlinked corrections and amounts above balance are excluded", async()=>{
+ const partial = { ...invoice("partial","INCOMING"), vatAmount:"23.45",
+  verifiedPayments:[{bankTransaction:{amount:"-100.00",bookedAt:new Date("2026-06-05"),bankAccount:{accountType:"CURRENT"}}}] };
+ const settled = { ...invoice("settled","INCOMING","FV/102/2026"),
+  verifiedPayments:[{bankTransaction:{amount:"-123.45",bookedAt:new Date("2026-06-05"),bankAccount:{accountType:"CURRENT"}}}] };
+ const correction = { ...invoice("unlinked","INCOMING","KOR/401/2026","-5.00"),invoiceType:"Kor" };
+ const service=new OrganizationBankKsefMatchService({
+  db:{financialDocument:{findMany:async()=>[partial,settled,correction]},bankTransaction:{findMany:async()=>[
+    operation("outstanding","-23.45"),operation("gross","-123.45"),
+    operation("already-settled","-123.45","FV/102/2026"),operation("refund","5.00","KOR/401/2026")
+  ]}},
+  finance:{accessible:async()=>({ownerUserId:"owner",nip:ownNip})},bankAccess:{authorize:async()=>{}}
+ });
+ const report=await service.review("owner","company",2026,new Date("2026-06-11"));
+ assert.deepEqual(report.proposed.map(row=>[row.invoiceId,row.transactionId,row.outstandingAmount,row.grossAmount]),
+  [["partial","outstanding","23.45","123.45"]]);
+ assert.deepEqual(report.conflicts,[]);
+});

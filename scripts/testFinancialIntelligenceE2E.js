@@ -48,6 +48,10 @@ async function checkChart(company, token, api, year, month) {
       await page.getByLabel("Okres",{exact:true}).selectOption("m1");
       await sales.getByText("0,00 zł netto").waitFor();
     }
+    await page.getByLabel("Miesiąc wyciągu").fill(year+"-"+String(month).padStart(2,"0"));
+    await page.getByRole("button",{name:"Pokaż wpływy",exact:true}).click();
+    const dashboardOperations=page.locator("[aria-live=polite]").filter({hasText:"Syntetyczny odbiorca"});
+    await dashboardOperations.getByText(/Faktura FV\/1472.*netto.*brutto.*VAT/).first().waitFor();
     await page.getByRole("link",{name:"Wpływy i wydatki",exact:true}).click();
     const label = new Intl.DateTimeFormat("pl",{month:"long",timeZone:"UTC"})
       .format(new Date(Date.UTC(year,month-1,1)));
@@ -322,6 +326,10 @@ async function main() {
     const partial=await report();
     assert.equal(item(partial,invoice.id).status,"PARTIAL");
     assert.equal(item(partial,invoice.id).outstanding,"23.00");
+    const partialMatches=await request(dek,employee,"/finance/bank-matches/"+year);
+    const remainingVat=partialMatches.data.proposed.find(row=>row.invoiceId===invoice.id);
+    assert.equal(remainingVat.transactionId,vat.id);
+    assert.equal(remainingVat.outstandingAmount,"23.00");
     assert.equal((await pay(owner,invoice.id,vat.id)).status,200);
     const paid=await report();
     assert.equal(item(paid,invoice.id).status,"PAID");
@@ -336,11 +344,16 @@ async function main() {
     assert.equal(paid.forecast[0].projectedMonthEnd,"1120.00");
     const detail=await request(dek,employee,"/bank/activity/"+year+"/"+month+"?direction=inflows&currency=PLN");
     assert.deepEqual(new Set(detail.data.items.map(row=>row.id)),new Set([net.id,vat.id]));
+    assert.ok(detail.data.items.every(row=>row.invoice.invoiceNumber===n));
+    assert.ok(detail.data.items.every(row=>Number(row.invoice.vatAmount)===23));
     assert.equal((await request(deh,employee,"/bank/activity/"+year+"/"+month+"?direction=inflows&currency=PLN")).status,403);
     const sources=new Sources(db);
     const context=await sources.load({userId:employee.id,organizationId:dek.id,agentKey:"financial"},
       "Rozliczenia i rentowność inwestycji "+year);
     assert.equal(context.financialReports[0].summary.PAID,1);
+    const liquidity=await sources.load({userId:employee.id,organizationId:dek.id,agentKey:"financial"},
+      "Pokaż płynność i przepływy "+year);
+    assert.equal(liquidity.financialReports[0].forecast[0].projectedMonthEnd,"1120.00");
     assert.equal(context.investmentProfitability[0].profitability[0].netResult,"70.00");
     assert.doesNotMatch(JSON.stringify(context),/must-not-leak|FOREIGN/);
     assert.equal(await sources.authorize({userId:employee.id,organizationId:dek.id,agentKey:"financial",

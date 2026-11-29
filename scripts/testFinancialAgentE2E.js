@@ -66,7 +66,7 @@ async function main() {
     browser = await chromium.launch({executablePath:process.env.PRZEMAI_CHROMIUM,
       args:["--no-sandbox"],headless:true});
     const page = await browser.newPage();
-    await page.setContent('<meta charset="utf-8"><pre>'+[
+    const statement = [
       "NR WYCIĄGU  31-10-2026  01-10-2026  31-10-2026  2026/015",
       "WYCIĄG Z RACHUNKU BANKOWEGO",
       account("0002"),
@@ -74,11 +74,16 @@ async function main() {
       "Saldo początkowe: 20,00",
       "1 07-10-2026 Operacja VAT E2E 50,00 70,00",
       "Saldo końcowe: 70,00"
-    ].join("\n")+"</pre>");
+    ].join("\n");
+    await page.setContent('<meta charset="utf-8"><pre>'+statement+"</pre>");
     const pdf = await page.pdf();
     const vat = await upload(owner,dekonica,"wyciag.pdf",pdf);
     assert.equal(vat.body.item?.status,"IMPORTED",JSON.stringify(vat.body));
     assert.equal((await upload(owner,dekonica,"wyciag.pdf",pdf)).body.alreadySaved,true);
+    await page.setContent('<meta charset="utf-8"><pre>'+statement.replace("Saldo końcowe: 70,00","Saldo końcowe: 71,00")+"</pre>");
+    const incorrect = await upload(owner,dekonica,"niezgodne-saldo.pdf",await page.pdf());
+    assert.equal(incorrect.body.item?.status,"REVIEW_REQUIRED");
+    assert.equal(await prisma.bankTransaction.count({where:{organizationId:dekonica.id}}),3);
 
     const bank = (await request(employee,dekonica,"/bank/monthly/2026")).body.data;
     assert.equal(bank.months[9].currencies[0].vatBalance,"70.00");
@@ -128,9 +133,9 @@ async function main() {
       issueDate:new Date("2026-09-01"),grossAmount:-100
     }});
     const suggestions=await request(employee,dekonica,"/finance/bank-matches/2026");
-    const refund=suggestions.body.data?.proposed.find(row=>row.invoiceId===correction.id);
-    assert.equal(refund?.transactionAmount,"100.00",JSON.stringify(suggestions.body));
-    assert.equal(refund.verifiedPayment,false);
+    assert.equal(suggestions.status,200);
+    assert.ok(![...suggestions.body.data.proposed,...suggestions.body.data.conflicts]
+      .some(row=>row.invoiceId===correction.id),"Unlinked correction requires review before matching a refund");
     await prisma.bankTransaction.updateMany({
       where:{organizationId:dekonica.id,amount:100},data:{reviewStatus:"CONFIRMED"}
     });
