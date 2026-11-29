@@ -90,16 +90,20 @@ router.post("/webhook", async (req, res) => {
       }
     }
     if (deliveries.length) {
-      await prisma.$transaction(async tx => {
+      const insertedCount = await prisma.$transaction(async tx => {
+        let count = 0;
         for (const { code, data } of deliveries) {
           if (data.messageType === "text" && data.text) {
             const chatUserId = await linkedUserId(tx, data);
             if (chatUserId) data.metadata = { chatUserId };
           }
           const inserted = await tx.whatsAppMessage.createMany({ data, skipDuplicates: true });
+          count += inserted.count;
           if (inserted.count && code) await redeemLink(tx, data, code);
         }
+        return count;
       });
+      console.info("[WhatsApp] WEBHOOK_ACCEPTED", { received: deliveries.length, inserted: insertedCount });
     }
     return res.sendStatus(200);
   } catch (error) {

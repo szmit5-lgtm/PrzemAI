@@ -56,3 +56,9 @@ WhatsApp i Telegram utrzymują osobne trwałe rozmowy dla każdego konta i zakre
 ### Kontynuacja wątku WWW
 
 Po powiązaniu konta Telegram użyj `/watek <ID rozmowy WWW> <wiadomość>` w wybranym zakresie. W WhatsApp podaj ten sam `conversationId` wraz z `contactWaId` w żądaniu przygotowania szkicu. Wątek musi należeć do powiązanego użytkownika, być aktywny i zawierać wyłącznie wiadomości użytkownika z tego samego zakresu. W przeciwnym razie szkic lub odpowiedź nie powstanie. Zwykłe wiadomości bez wyboru wątku nadal trafiają do historii odpowiedniego kanału. Istniejące rozmowy i szkice nie są przenoszone.
+
+## Weryfikacja wdrożenia na Railway
+
+W autoryzowanej powłoce działającej usługi API uruchom `node scripts/checkWhatsAppProduction.js` z jej istniejącym połączeniem PostgreSQL. Skrypt sprawdza schemat i aktywne powiązanie z Dekonicą w transakcji tylko do odczytu. `EXPECTED_WHATSAPP_PHONE_NUMBER_ID` można przekazać wyłącznie jako wartość wejściową procesu, aby porównać bieżące ID z „Phone number ID” w panelu Meta. Skrypt nie wypisuje identyfikatorów konfiguracji ani sekretów.
+
+Po potwierdzeniu właściwego SHA odczytaj status HTTP podpisanej dostawy w Railway. W logach API `WEBHOOK_ACCEPTED` pokazuje liczbę zaakceptowanych i nowych rekordów. Opcjonalne `WHATSAPP_RECEIPT_ID` pozwala skryptowi potwierdzić zapis konkretnej wiadomości bez wypisywania jej treści, nadawcy lub ID. Użyj istniejącego ponowienia Meta lub ręcznej wiadomości operatora po jego zgodzie. Odbiór nie wywołuje modelu ani Graph API. Szkic powstaje na żądanie uprawnionego użytkownika pod istniejącym limitem budżetu.
