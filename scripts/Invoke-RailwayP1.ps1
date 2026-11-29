@@ -17,6 +17,7 @@ param(
     [string]$PostgresRootCertificate = 'system',
     [ValidateRange(60, 14400)][int]$TimeoutSeconds = 1800,
     [string]$RailwayCli = 'railway',
+    [switch]$Cloud,
     [string]$ReceiptPath
 )
 
@@ -47,7 +48,7 @@ function Start-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{
     if ($InputStream) { $info.StandardInputEncoding = [Text.UTF8Encoding]::new($false) }
     foreach ($part in $Arguments) { $info.ArgumentList.Add($part) }
     foreach ($key in @($info.Environment.Keys)) {
-        if ($key -match '^PG[A-Z_]+$|^RAILWAY_(API_)?TOKEN$') {
+        if ($key -match '^PG[A-Z_]+$|^RAILWAY_(API_)?TOKEN$|^P1_(RAILWAY_.*_TOKEN|.*_READONLY_URL)$') {
             [void]$info.Environment.Remove($key)
         }
     }
@@ -71,7 +72,13 @@ function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @
 
 function Get-RailwayVariables($EnvironmentName, $Service) {
     # Variable values are consumed in memory and never passed on the command line.
-    $json = Invoke-Tool $railway @('variables', '--json', '--environment', $EnvironmentName, '--service', $Service, '--project', $project)
+    $auth = @{}
+    if ($Cloud) {
+        $auth.RAILWAY_TOKEN = if ($EnvironmentName -ceq 'production') {
+            $env:P1_RAILWAY_PRODUCTION_TOKEN
+        } else { $env:P1_RAILWAY_STAGING_TOKEN }
+    }
+    $json = Invoke-Tool $railway @('variables', '--json', '--environment', $EnvironmentName, '--service', $Service, '--project', $project) $auth
     return $json | ConvertFrom-Json -AsHashtable
 }
 
@@ -164,9 +171,15 @@ try {
     if ($StagingEnvironment -ieq 'production') { throw 'STAGING_ENVIRONMENT_EQUALS_PRODUCTION' }
 
     $phase = 'railway-configuration'
-    $null = Invoke-Tool $railway @('whoami')
-    $status = Invoke-Tool $railway @('status', '--json', '--project', $project, '--environment', 'production') | ConvertFrom-Json -AsHashtable
-    if ($status['id'] -cne $project) { throw 'WRONG_RAILWAY_PROJECT' }
+    if ($Cloud) {
+        if (!$env:P1_RAILWAY_PRODUCTION_TOKEN -or !$env:P1_RAILWAY_STAGING_TOKEN -or
+            $env:P1_RAILWAY_PRODUCTION_TOKEN -ceq $env:P1_RAILWAY_STAGING_TOKEN -or
+            !$env:P1_PRODUCTION_READONLY_URL -or !$env:P1_STAGING_READONLY_URL) { throw 'CLOUD_SCOPED_ACCESS_REQUIRED' }
+    } else {
+        $null = Invoke-Tool $railway @('whoami')
+        $status = Invoke-Tool $railway @('status', '--json', '--project', $project, '--environment', 'production') | ConvertFrom-Json -AsHashtable
+        if ($status['id'] -cne $project) { throw 'WRONG_RAILWAY_PROJECT' }
+    }
     $api = Get-RailwayVariables production $ProductionApiService
     $pg = Get-RailwayVariables production $ProductionDatabaseService
     $stagePg = Get-RailwayVariables $StagingEnvironment $StagingDatabaseService
@@ -182,12 +195,43 @@ try {
     Confirm-DatabaseBinding (Get-RailwayVariables $StagingEnvironment $StagingWorkerService) ([uri]$stagePg['DATABASE_URL']) $stageName
     $sourceConnection = Get-PgConnection $pg['DATABASE_PUBLIC_URL'] $ExpectedDatabaseName
     $stageConnection = Get-PgConnection $stagePg['DATABASE_PUBLIC_URL'] $stageName
+    if ($Cloud) {
+        foreach ($pair in @(
+            @{ Endpoint = $sourceConnection; Url = $env:P1_PRODUCTION_READONLY_URL },
+            @{ Endpoint = $stageConnection; Url = $env:P1_STAGING_READONLY_URL }
+        )) {
+            $credential = Get-PgConnection $pair.Url $pair.Endpoint.PGDATABASE
+            if ($credential.PGHOST -cne $pair.Endpoint.PGHOST -or $credential.PGPORT -ne $pair.Endpoint.PGPORT -or
+                $credential.PGUSER -ceq $pair.Endpoint.PGUSER) { throw 'CLOUD_READONLY_BINDING_MISMATCH' }
+            $pair.Endpoint.PGUSER = $credential.PGUSER
+            $pair.Endpoint.PGPASSWORD = $credential.PGPASSWORD
+        }
+        Remove-Variable pair, credential
+    }
     $org = $api['WHATSAPP_ORGANIZATION_ID']
     Remove-Variable api, pg, stagePg
     $phase = 'source-identities'
     $identityQuery = 'SELECT system_identifier::text FROM pg_control_system()'
     if ((Read-Pg $sourceConnection $identityQuery) -cne $production -or
         (Read-Pg $stageConnection $identityQuery) -cne $staging) { throw 'SOURCE_CLUSTER_MISMATCH' }
+    if ($Cloud) {
+        $roleCheck = @'
+SELECT
+  (SELECT count(*) FROM pg_roles
+    WHERE (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls
+           OR rolname IN ('pg_write_all_data', 'pg_execute_server_program', 'pg_write_server_files'))
+      AND pg_has_role(current_user, oid, 'MEMBER'))
+  + (SELECT count(*) FROM pg_namespace
+     WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
+       AND has_schema_privilege(oid, 'CREATE'))
+  + (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND c.relkind IN ('r','p','v','f')
+       AND has_table_privilege(c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER'))
+  + CASE WHEN has_database_privilege(current_database(), 'CREATE') THEN 1 ELSE 0 END
+'@
+        if ((Read-Pg $sourceConnection $roleCheck) -cne '0' -or
+            (Read-Pg $stageConnection $roleCheck) -cne '0') { throw 'CLOUD_DATABASE_ROLE_TOO_PRIVILEGED' }
+    }
     Remove-Variable stageConnection
     $orgQuery = "SELECT count(*) FROM `"Organization`" WHERE id = '$org' AND status = 'ACTIVE' AND (name ~* '^dekonica($|[^[:alnum:]_])' OR `"displayName`" ~* '^dekonica($|[^[:alnum:]_])')"
     if ((Read-Pg $sourceConnection $orgQuery) -cne '1') { throw 'DEKONICA_BINDING_MISMATCH' }

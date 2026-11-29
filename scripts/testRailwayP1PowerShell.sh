@@ -17,6 +17,10 @@ case "$1" in
   whoami) echo operator ;;
   status) echo '{"id":"8b898b94-7bca-4a34-af28-8f114d776825"}' ;;
   variables)
+    if [[ -n ${RAILWAY_TOKEN:-} ]]; then
+      [[ -z ${P1_RAILWAY_PRODUCTION_TOKEN:-} && -z ${P1_PRODUCTION_READONLY_URL:-} ]]
+      [[ "$RAILWAY_TOKEN" == "test-$4-token" ]]
+    fi
     case "$6" in
       PrzemAI) echo '{"DATABASE_URL":"postgresql://postgres:x@prod.railway.internal:5432/railway","WHATSAPP_APP_SECRET":"fixtureNeverPrint","WHATSAPP_VERIFY_TOKEN":"fixtureNeverPrint","WHATSAPP_ORGANIZATION_ID":"dekonica-test","WHATSAPP_PHONE_NUMBER_ID":"123456"}' ;;
       ProdWorker) echo '{"DATABASE_URL":"postgresql://postgres:x@prod.railway.internal:5432/railway"}' ;;
@@ -32,7 +36,9 @@ cat > "$sandbox/bin/psql" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
 [[ "$PGOPTIONS" == *default_transaction_read_only=on* && "$PGSSLMODE" == verify-full ]]
+[[ -z ${RAILWAY_TOKEN:-} && -z ${P1_PRODUCTION_READONLY_URL:-} ]]
 case "$PGHOST:${*: -1}" in
+  *pg_roles*) [[ "$PGUSER" == readonly ]]; echo "${PRZEMAI_FIXTURE_ROLE_COUNT:-0}" ;;
   synthetic-prod.invalid:*system_identifier*) echo "${PRZEMAI_FIXTURE_PROD_ID:-7673220878021664822}" ;;
   synthetic-stage.invalid:*system_identifier*) echo 7708100274115854395 ;;
   synthetic-prod.invalid:*) exec docker exec "$PRZEMAI_FIXTURE_CONTAINER" psql -U postgres -d railway "$@" ;;
@@ -65,6 +71,17 @@ if ! grep -q SOURCE_CLUSTER_MISMATCH "$sandbox/denied"; then
 fi
 ! grep -q fixtureNeverPrint "$sandbox/denied"
 echo 'Wrong production cluster rejected before copy and secrets redacted'
+export P1_RAILWAY_PRODUCTION_TOKEN=test-production-token
+export P1_RAILWAY_STAGING_TOKEN=test-staging-token
+export P1_PRODUCTION_READONLY_URL=postgresql://readonly:fixtureNeverPrint@synthetic-prod.invalid:5432/railway
+export P1_STAGING_READONLY_URL=postgresql://readonly:fixtureNeverPrint@synthetic-stage.invalid:5432/staging
+if PRZEMAI_FIXTURE_ROLE_COUNT=1 pwsh "${arguments[@]}" -Cloud > "$sandbox/cloud-denied" 2>&1; then
+  echo 'Unexpected success with a writable source role' >&2
+  exit 1
+fi
+grep -q CLOUD_DATABASE_ROLE_TOO_PRIVILEGED "$sandbox/cloud-denied"
+! grep -q fixtureNeverPrint "$sandbox/cloud-denied"
+echo 'Cloud credentials scoped to their child processes and privileged PostgreSQL role rejected'
 if [[ ${1:-} == --guards-only ]]; then exit; fi
 
 docker run -d --name "$PRZEMAI_FIXTURE_CONTAINER" --network none   -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=railway postgres:16-bookworm >/dev/null
@@ -94,7 +111,7 @@ while read -r file; do
 done < "$sandbox/migrations"
 sql -c "INSERT INTO \"Organization\" (id, name, slug, \"updatedAt\") VALUES ('dekonica-test', 'Dekonica', 'dekonica-test', now());"
 source_count=$(sql -c 'SELECT count(*) FROM "_prisma_migrations"')
-pwsh "${arguments[@]}" -ReceiptPath "$sandbox/receipt.json" > "$sandbox/output" 2>&1 || {
+pwsh "${arguments[@]}" -Cloud -ReceiptPath "$sandbox/receipt.json" > "$sandbox/output" 2>&1 || {
   cat "$sandbox/output" >&2
   exit 1
 }
