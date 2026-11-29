@@ -197,7 +197,7 @@ export default function CompanyFinancePage(){
        <thead className="border-b border-white/15 text-slate-400">
         <tr><th className="px-3 py-3">Data</th><th className="px-3 py-3">Numer</th>
          <th className="px-3 py-3">Kontrahent</th><th className="px-3 py-3">Rodzaj</th>
-         <th className="px-3 py-3">Inwestycja</th><th className="px-3 py-3 text-right">Brutto</th></tr>
+         <th className="px-3 py-3">Inwestycja</th><th className="px-3 py-3 text-right">Kwota faktury</th></tr>
        </thead>
        <tbody>{documents.map(d=><tr key={d.id} className="border-b border-white/[.06]">
         <td className="px-3 py-3 text-slate-300">{DATE(d.issueDate)}</td>
@@ -205,7 +205,10 @@ export default function CompanyFinancePage(){
         <td className="max-w-52 break-words px-3 py-3 text-slate-300">{d.direction==="OUTGOING"?d.buyerName||"—":d.sellerName||"—"}</td>
         <td className="px-3 py-3">{SOURCE[d.direction]||"—"}</td>
         <td className="max-w-40 break-words px-3 py-3 text-slate-300">{d.project?.name||"Nieprzypisana"}</td>
-        <td className="whitespace-nowrap px-3 py-3 text-right font-bold tabular-nums">{AMOUNT(d.grossAmount,d.currency)}</td>
+        <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+         <div className="text-sm font-bold text-white"><span className="sr-only">Netto: </span>{AMOUNT(d.netAmount,d.currency)}</div>
+         <div className="text-xs font-normal text-slate-400">Brutto: {AMOUNT(d.grossAmount,d.currency)}</div>
+        </td>
        </tr>)}</tbody>
       </table>
       {documents.length===0&&<p className="py-8 text-center text-sm text-slate-400">Nie znaleziono faktur.</p>}
