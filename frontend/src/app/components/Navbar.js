@@ -12,7 +12,7 @@ import {
 
 const links = [
   {href:"/",label:"Pulpit",icon:LayoutDashboard},
-  {href:"/chat",label:"Asystent AI",icon:MessageSquare},
+  {href:"/chat",label:"General Agent",icon:MessageSquare},
   {href:"/agents",label:"Agenci",icon:Bot},
   {href:"/finance",label:"Finanse",icon:Wallet},
   {href:"/agents/sales",label:"Sprzedaż",icon:Handshake},
