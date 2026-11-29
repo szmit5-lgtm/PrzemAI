@@ -46,7 +46,10 @@ router.post("/webhook", async (req, res) => {
   if (req.body?.object !== "whatsapp_business_account") return res.sendStatus(404);
   const organizationId = process.env.WHATSAPP_ORGANIZATION_ID;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  if (!organizationId || !phoneNumberId) return res.sendStatus(503);
+  if (!organizationId || !phoneNumberId) {
+    console.error("[WhatsApp] WEBHOOK_BINDING_MISSING");
+    return res.sendStatus(503);
+  }
   try {
     const org = await prisma.organization.findFirst({
       where: { id: organizationId, status: "ACTIVE" }, select: { id: true }
@@ -67,6 +70,7 @@ router.post("/webhook", async (req, res) => {
       if (changes.length > 100) return res.sendStatus(503);
       for (const change of changes) {
         if (change.field !== "messages" || change.value?.metadata?.phone_number_id !== phoneNumberId) continue;
+        if (change.value?.messages === undefined && Array.isArray(change.value?.statuses)) continue;
         if (!Array.isArray(change.value?.messages)) return res.sendStatus(503);
         const messages = change.value.messages;
         messageCount += messages.length;
@@ -76,9 +80,9 @@ router.post("/webhook", async (req, res) => {
         // followed by a retry, even when the earlier messages were accepted.
         for (const message of messages) {
           if (!message || typeof message.id !== "string" ||
-              !/^wamid\\.[\\w.-]{1,250}$/.test(message.id) ||
+              !/^wamid\.[\w.+/=-]{1,250}$/.test(message.id) ||
               typeof message.from !== "string" ||
-              !/^\\d{6,20}$/.test(message.from)) return res.sendStatus(503);
+              !/^\d{6,20}$/.test(message.from)) return res.sendStatus(503);
         }
       }
     }
@@ -94,7 +98,7 @@ router.post("/webhook", async (req, res) => {
         const messages = Array.isArray(value.messages) ? value.messages : [];
         if (messages.length > 100) return res.sendStatus(503);
         for (const message of messages) {
-          if (typeof message.id !== "string" || !/^wamid\.[\w.-]{1,250}$/.test(message.id) ||
+          if (typeof message.id !== "string" || !/^wamid\.[\w.+/=-]{1,250}$/.test(message.id) ||
               typeof message.from !== "string" || !/^\d{6,20}$/.test(message.from)) return res.sendStatus(503);
           const type = typeof message.type === "string" ? message.type.slice(0, 40) : "unknown";
           const body = type === "text" && typeof message.text?.body === "string"
