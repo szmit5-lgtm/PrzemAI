@@ -199,15 +199,42 @@ function Read-ProductionSsh([uri]$PrivateUrl, [string]$Sql) {
 set -eu
 export PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5000'
 export PGPASSWORD="${POSTGRES_PASSWORD:-}"
-exec psql -X -w -qAt -v ON_ERROR_STOP=1 -h /var/run/postgresql -p "$1" -U "${POSTGRES_USER:-postgres}" -d "$2" -c "$3"
+command -v psql >/dev/null 2>&1 || exit 71
+socket_dir=
+for dir in /var/run/postgresql /tmp; do
+    if [ -S "$dir/.s.PGSQL.$1" ]; then socket_dir="$dir"; break; fi
+done
+[ -n "$socket_dir" ] || exit 72
+status=0
+psql -X -w -qAt -v ON_ERROR_STOP=1 -h "$socket_dir" -p "$1" -U "${POSTGRES_USER:-postgres}" -d "$2" -c "$3" || status=$?
+case "$status" in
+    0) exit 0 ;;
+    2) exit 73 ;;
+    3) exit 74 ;;
+    *) exit 75 ;;
+esac
 '@
     try {
         return Invoke-Tool $railway @('ssh', '--project', $ProductionDatabaseProjectId,
             '--environment', $ProductionDatabaseEnvironment, '--service', $ProductionDatabaseService,
             '--identity-file', (Resolve-Path -LiteralPath $ProductionSshIdentityFile).ProviderPath,
-            '--', 'sh', '-c', $probe, 'p1-production-probe', [string]$PrivateUrl.Port, $ExpectedDatabaseName, $Sql) -CommandTimeoutSeconds 45
+            '--', 'sh', '-c', ($probe.Replace("`r`n", "`n")), 'p1-production-probe',
+            [string]$PrivateUrl.Port, $ExpectedDatabaseName, ($Sql.Replace("`r`n", "`n"))) -CommandTimeoutSeconds 45
     } catch {
-        throw [P1PreflightException]::new('PRODUCTION_PRIVATE_SSH_PROBE_FAILED')
+        $reason = 'PRODUCTION_PRIVATE_SSH_PROBE_FAILED'
+        if ($_.Exception -is [P1PreflightException]) {
+            $reason = switch ($_.Exception.Message) {
+                'COMMAND_FAILED_71' { 'PRODUCTION_SSH_PSQL_MISSING' }
+                'COMMAND_FAILED_72' { 'PRODUCTION_SSH_SOCKET_NOT_FOUND' }
+                'COMMAND_FAILED_73' { 'PRODUCTION_SSH_POSTGRES_CONNECTION_FAILED' }
+                'COMMAND_FAILED_74' { 'PRODUCTION_SSH_POSTGRES_QUERY_FAILED' }
+                'COMMAND_FAILED_75' { 'PRODUCTION_SSH_PSQL_EXECUTION_FAILED' }
+                'COMMAND_FAILED_255' { 'PRODUCTION_SSH_TRANSPORT_FAILED' }
+                'PROCESS_TIMEOUT' { 'PRODUCTION_SSH_TIMEOUT' }
+                default { 'PRODUCTION_PRIVATE_SSH_PROBE_FAILED' }
+            }
+        }
+        throw [P1PreflightException]::new($reason)
     }
 }
 

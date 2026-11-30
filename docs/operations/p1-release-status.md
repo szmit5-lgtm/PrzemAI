@@ -35,3 +35,5 @@ Ostatnia weryfikacja odnośników Git, 30 listopada 2026. [Procedura wydania](ra
 2. Zweryfikuj archiwum rollbacku według jego pliku `.sha256` i jego dostępność w środowisku wdrożeniowym. Użyj zatwierdzonej kopii lub uwierzytelnionego pobrania z GitHuba.
 3. Po kontroli scalenia i środowiska uruchom próbę na izolowanej kopii rzeczywistej bazy. Zapisz link do wyniku PASS dla zatwierdzonego SHA. Wynik CI na danych syntetycznych jest już potwierdzony.
 4. Po zaliczeniu bramek wykonaj etapowy cutover i testy produkcyjne według procedury P1. Ostatnia próba z Codexa zatrzymała się przed zmianami produkcyjnymi, ponieważ Railway CLI zwrócił `Unauthorized`, a proxy odrzuciło połączenie z API. Wznowienie wymaga autoryzowanej sesji Railway i łączności z `backboard.railway.app`.
+
+Na checkoutcie `7477baa` operator doszedł do produkcyjnej sondy SSH i otrzymał `PRODUCTION_PRIVATE_SSH_PROBE_FAILED`. Kod obejmował zarówno błędy SSH, jak i wykonanie `psql` po stronie serwera. Sonda koduje teraz te przypadki osobno i sprawdza gniazda w `/var/run/postgresql` oraz `/tmp`. Wynik sondy na produkcji pozostaje do potwierdzenia.

@@ -49,6 +49,10 @@ case "$1" in
   ssh)
     if [[ "$7" == ProdPg ]]; then
       [[ "$5" == production && "${14}" == p1-production-probe ]]
+      if [[ -n ${PRZEMAI_FIXTURE_PROD_SSH_STATUS:-} ]]; then
+        echo fixtureNeverPrint >&2
+        exit "$PRZEMAI_FIXTURE_PROD_SSH_STATUS"
+      fi
       [[ "${13}" == *"/var/run/postgresql"* && "${16}" == railway ]]
       if [[ "${17}" == *ssl_ca_file* ]]; then
         echo "7673220878021664822|$PRZEMAI_FIXTURE_MAJOR|$PRZEMAI_FIXTURE_APPROVED_CA"
@@ -209,7 +213,14 @@ if [[ "$PRZEMAI_FIXTURE_MAJOR" == 18 ]]; then
   grep -q PG_CA_APPROVED_FINGERPRINT_MISMATCH "$sandbox/ca-denied"
   pwsh "${diagnostic[@]}" "${ssh_args[@]}" -ProductionSshSocketDiagnostic > "$sandbox/socket-pass"
   grep -q '"transport":"railway-ssh-unix-socket"' "$sandbox/socket-pass"
-  echo 'Approved CA pin, CA rejection and separate production SSH socket diagnostic passed'
+  for scenario in '72:PRODUCTION_SSH_SOCKET_NOT_FOUND' '73:PRODUCTION_SSH_POSTGRES_CONNECTION_FAILED' '74:PRODUCTION_SSH_POSTGRES_QUERY_FAILED' '255:PRODUCTION_SSH_TRANSPORT_FAILED'; do
+    if PRZEMAI_FIXTURE_PROD_SSH_STATUS="${scenario%%:*}" pwsh "${diagnostic[@]}" "${ssh_args[@]}" -ProductionSshSocketDiagnostic > "$sandbox/socket-denied" 2>&1; then
+      exit 1
+    fi
+    grep -q "${scenario#*:}" "$sandbox/socket-denied"
+    ! grep -q fixtureNeverPrint "$sandbox/socket-denied"
+  done
+  echo 'Approved CA pin and production SSH socket diagnostics passed'
 fi
 if [[ ${1:-} == --guards-only ]]; then exit; fi
 
