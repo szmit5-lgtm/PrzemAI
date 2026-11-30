@@ -12,7 +12,8 @@ param(
     [Parameter(Mandatory)][string]$StagingApiService,
     [Parameter(Mandatory)][string]$StagingWorkerService,
     [string]$StagingEnvironment = 'staging',
-    [ValidatePattern('^postgres:16-bookworm(?:@sha256:[0-9a-f]{64})?$')]
+    [ValidateSet(16,18)][int]$PostgresMajor = 16,
+    [ValidatePattern('^postgres:(16|18)-bookworm@sha256:[0-9a-f]{64}$')]
     [string]$PostgresImage = 'postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37',
     [string]$PostgresRootCertificate = 'system',
     [ValidateRange(60, 14400)][int]$TimeoutSeconds = 1800,
@@ -154,8 +155,9 @@ try {
     $psql = (Get-Command psql -CommandType Application | Select-Object -First 1).Source
     $pgDump = (Get-Command pg_dump -CommandType Application | Select-Object -First 1).Source
     $railway = (Get-Command $RailwayCli -CommandType Application | Select-Object -First 1).Source
-    if ((Invoke-Tool $pgDump @('--version')) -notmatch '^pg_dump \(PostgreSQL\) 16\.') {
-        throw 'PG_DUMP_16_REQUIRED'
+    if ($PostgresImage -notmatch ('^postgres:' + $PostgresMajor + '-bookworm@sha256:[0-9a-f]{64}$')) { throw 'POSTGRES_IMAGE_MAJOR_MISMATCH' }
+    if ((Invoke-Tool $pgDump @('--version')) -notmatch ('^pg_dump \(PostgreSQL\) ' + $PostgresMajor + '\.')) {
+        throw 'PG_DUMP_MAJOR_MISMATCH'
     }
     if ([IO.Path]::GetExtension($railway) -in @('.cmd', '.bat')) { throw 'USE_STANDALONE_RAILWAY_EXE' }
     if ($ReceiptPath -and (Test-Path -LiteralPath $ReceiptPath)) { throw 'RECEIPT_ALREADY_EXISTS' }
@@ -235,7 +237,7 @@ SELECT
     Remove-Variable stageConnection
     $orgQuery = "SELECT count(*) FROM `"Organization`" WHERE id = '$org' AND status = 'ACTIVE' AND (name ~* '^dekonica($|[^[:alnum:]_])' OR `"displayName`" ~* '^dekonica($|[^[:alnum:]_])')"
     if ((Read-Pg $sourceConnection $orgQuery) -cne '1') { throw 'DEKONICA_BINDING_MISMATCH' }
-    if ((Read-Pg $sourceConnection "SELECT current_setting('server_version_num')::int / 10000") -ne '16') {
+    if ((Read-Pg $sourceConnection "SELECT current_setting('server_version_num')::int / 10000") -ne [string]$PostgresMajor) {
         throw 'POSTGRES_MAJOR_VERSION_MISMATCH'
     }
 
@@ -246,7 +248,7 @@ SELECT
         'scripts/preflightP1.js', 'scripts/check-ai-release-budget.js')
     $null = Invoke-Tool $git (@('archive', '--output', $archive, $Candidate, '--') + $paths)
     $dockerfile = @'
-FROM postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37 AS postgres
+FROM __PINNED_POSTGRES_IMAGE__ AS postgres
 FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 WORKDIR /app
 COPY --from=postgres /usr/lib/*/libssl.so.3 /usr/lib/*/libcrypto.so.3 /usr/lib/
@@ -255,17 +257,21 @@ ADD candidate.tar .
 RUN npm ci --ignore-scripts --no-audit --no-fund && ./node_modules/.bin/prisma generate
 USER node
 '@
+    $dockerfile = $dockerfile.Replace('__PINNED_POSTGRES_IMAGE__', $PostgresImage)
     [IO.File]::WriteAllText((Join-Path $temp 'Dockerfile'), $dockerfile)
     $null = Invoke-Tool $docker @('build', '-t', $image, $temp)
     $built = $true
+    $restoreRoot = if ($PostgresMajor -eq 18) { '/var/lib/postgresql' } else { '/var/lib/postgresql/data' }
+    $restoreData = if ($PostgresMajor -eq 18) { '/var/lib/postgresql/18/docker' } else { $restoreRoot }
+    $restoreMount = "${restoreRoot}:rw"
     $started = $true
     $null = Invoke-Tool $docker @('run', '-d', '--network', 'none', '--tmpfs',
-        '/var/lib/postgresql/data:rw', '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', '--name', $container, $PostgresImage)
+        $restoreMount, '-e', "PGDATA=$restoreData", '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', '--name', $container, $PostgresImage)
     if ((Invoke-Tool $docker @('inspect', '--format', '{{.HostConfig.NetworkMode}} {{json .HostConfig.PortBindings}}', $container)) -notmatch '^none (null|\{\})$') {
         throw 'RESTORE_NETWORK_NOT_ISOLATED'
     }
     $mounts = Invoke-Tool $docker @('inspect', '--format', '{{json .HostConfig.Tmpfs}} {{json .Mounts}}', $container)
-    if (!$mounts.StartsWith('{"/var/lib/postgresql/data":"rw"} ') -or $mounts -match '"Type":"(bind|volume)"') {
+    if (!$mounts.StartsWith(('{"' + $restoreRoot + '":"rw"} ')) -or $mounts -match '"Type":"(bind|volume)"') {
         throw 'RESTORE_STORAGE_NOT_TEMPORARY'
     }
     $phase = 'restore-cluster'
