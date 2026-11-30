@@ -14,6 +14,40 @@ const RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
 const MAX_RETRY_DELAY_MS = 2000;
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+const MAX_XML_BYTES = 2_000_000;
+const INVOICE_ROOT = /^\s*(?:<\?xml\s[^?]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<(?:[A-Za-z_][\w.-]*:)?Faktura(?=[\s/>])/u;
+
+async function readInvoiceBody(response) {
+  if (Number(response.headers?.get?.("content-length")) > MAX_XML_BYTES)
+    throw new Error("KSeF invoice XML exceeds size limit.");
+  if (!response.body?.getReader) {
+    const xml = await response.text();
+    if (Buffer.byteLength(xml) > MAX_XML_BYTES)
+      throw new Error("KSeF invoice XML exceeds size limit.");
+    return xml;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0;
+  const chunks = [];
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_XML_BYTES) throw new Error("KSeF invoice XML exceeds size limit.");
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join("");
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 class KsefClient {
   constructor({
     environment = "test", accessToken, fetchImpl = globalThis.fetch,
@@ -72,19 +106,14 @@ class KsefClient {
         }
         throw new Error("KSeF invoice XML HTTP " + response.status + ".");
       }
-      const contentLength = Number(response.headers?.get?.("content-length"));
-      if (Number.isFinite(contentLength) && contentLength > 2_000_000) {
-        throw new Error("KSeF invoice XML exceeds size limit.");
-      }
       let xml;
       try {
-        xml = await response.text();
-      } catch {
+        xml = await readInvoiceBody(response);
+      } catch (error) {
+        if (error?.message === "KSeF invoice XML exceeds size limit.") throw error;
         throw new Error("KSeF invoice XML stream failed.");
       }
-      if (xml.length > 2_000_000 ||
-          !/^\s*(?:<\?xml[^>]*>\s*)?<(?:(?:[A-Za-z0-9_]+):)?Faktura\b/.test(xml) ||
-          /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) {
+      if (!INVOICE_ROOT.test(xml) || /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) {
         throw new Error("Invalid or oversized KSeF invoice XML.");
       }
       return xml;

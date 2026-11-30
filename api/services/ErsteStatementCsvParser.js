@@ -28,7 +28,7 @@ function exactMoney(cents){
  return (neg?"-":"")+(abs/100n).toString()+"."+(abs%100n).toString().padStart(2,"0");
 }
 function validatedPolishIban(raw){
- const compact=token(raw).replace(/[\s-]/g,"");
+ const compact=token(raw).replace(/[\s-]/g,"").replace(/^PL/i,"");
  if(!/^\d{26}$/.test(compact))return null;
  const rearranged=compact.slice(2)+"2521"+compact.slice(0,2);
  let mod=0;
@@ -72,9 +72,9 @@ function parseErstePrintedCsv(buffer){
   const row=rows[index];
   if(row.some(x=>token(x)==="WYCIĄG Z RACHUNKU BANKOWEGO")){
    const accountLine=rows[index+1]||[];
-   const raw=accountLine.map(token).find(x=>/^\d{2}(?:\s+\d{4}){6}$/.test(x));
-   const account=validatedPolishIban(raw);
-   if(!account)throw Error("Nie udało się bezpiecznie ustalić rachunku wyciągu.");
+   const candidates=[...new Set(accountLine.map(validatedPolishIban).filter(Boolean))];
+   const [account]=candidates;
+   if(candidates.length!==1)throw Error("Nie udało się bezpiecznie ustalić rachunku wyciągu.");
    const meta=rows[index-2]||[];
    const dates=meta.map(normalizeDate).filter(Boolean);
    const number=meta.map(token).find(x=>/^\d{4}\/\d{3,5}$/.test(x));
@@ -115,12 +115,13 @@ function parseErstePrintedCsv(buffer){
    if(group.openingBalance!==null&&group.openingBalance!==opening)
     throw Error("Sprzeczne saldo początkowe.");
    group.openingBalance=opening;
-   group.lastBalance=opening;
+   if(!group.transactions.length)group.lastBalance=opening;
    continue;
   }
   if(row.some(x=>token(x).startsWith("Saldo końcowe:"))){
    const ending=amountCents(row[balanceIndex]);
    if(ending===null)throw Error("Nie odczytano salda końcowego.");
+   if(group.closingBalance!==null&&group.closingBalance!==ending)throw Error("Sprzeczne saldo końcowe.");
    group.closingBalance=ending;
    continue;
   }
@@ -138,7 +139,8 @@ function parseErstePrintedCsv(buffer){
    throw Error("Każda operacja musi mieć dokładnie jedno obciążenie albo uznanie.");
   const debit=debitText?amountCents(debitText):null;
   const credit=creditText?amountCents(creditText):null;
-  const value=debit===null?credit:-debit;
+  const value=debitText?(debit===null?null:debit>0n?-debit:debit):credit;
+  if(credit!==null&&credit<0n)throw Error("Uznanie nie może być ujemne.");
   const balance=amountCents(row[idx.balance]);
   if(value===null||balance===null||value===0n)
    throw Error("Nieprawidłowa kwota lub saldo operacji bankowej.");

@@ -37,6 +37,11 @@ jobs:
                 curl -fsS --max-time 5 "http://127.0.0.1:3000/$route" -o "/tmp/przemai-$route.html"
                 grep -q '<h1' "/tmp/przemai-$route.html"
               done
+              curl -fsS --max-time 5 http://127.0.0.1:3000/manifest.webmanifest -o /tmp/przemai-manifest.json
+              node -e 'const m=require("/tmp/przemai-manifest.json"); if(m.display!=="standalone"||m.scope!=="/"||!m.icons.some(i=>i.sizes==="512x512"))process.exit(1)'
+              for size in 180 192 512; do
+                curl -fsS --max-time 5 "http://127.0.0.1:3000/app-icon-$size.png" -o /dev/null
+              done
               exit 0
             fi
             sleep 2

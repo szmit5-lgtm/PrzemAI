@@ -262,7 +262,7 @@ export default function HomePage() {
       <p className="mt-3 text-xs text-slate-400">Suma zaimportowanych faktur, nie przychód kasowy. Ostatnia aktywność agenta: {companyFinance?.sync?.lastRunAt?new Date(companyFinance.sync.lastRunAt).toLocaleString("pl-PL"):"brak danych"}.</p>
      </details>}
     </section>
-    <CompanyBankSnapshot company={selectedOrg||null} refreshKey={refresh}/>
+    <CompanyBankSnapshot key={selectedOrg?.id||"unselected"} company={selectedOrg||null} refreshKey={refresh}/>
     {errors>0&&<div role="status" className="mt-4 flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/5 p-3 text-sm text-amber-200">
       <AlertCircle size={18} className="mt-0.5 shrink-0"/>Nie wszystkie moduły odpowiedziały. Brakujących wartości nie zastępujemy przykładowymi danymi.
      </div>}

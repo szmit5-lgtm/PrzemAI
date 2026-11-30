@@ -27,6 +27,7 @@ const organizationBankFileRoutes=require("./organizationBankFileRoutes");
 router.use("/:id/bank/files", verifyToken, organizationBankFileRoutes);
 
 router.get("/:id/bank/summary", verifyToken, async (req,res)=>{
+ res.set("Cache-Control","private, no-store");
  try{
   return res.json({success:true,data:await bankAccess.summary(req.user.id,req.params.id)});
  }catch(error){

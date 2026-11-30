@@ -74,6 +74,7 @@ test("financial totals and documents use only the exact matching project and the
   const result = await service.forInvestment("leszek", "company", investments[0], 2026);
   assert.equal(result.mapping, "EXACT_NAME");
   assert.equal(result.invoices[0].invoiceNumber, "FV-1");
+  assert.equal(result.invoices[0].netAmount, "100.37");
   assert.equal(result.invoices[0].buyerNip, undefined);
   assert.equal(result.totals[0].gross, "123.45");
   assert.equal(result.months[0].month, 4);

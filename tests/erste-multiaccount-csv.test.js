@@ -176,3 +176,14 @@ test("same export can be uploaded to a second company only as its own tenant",as
  assert.deepEqual(state.statements.map(x=>x.organizationId),
   ["dekonica","dekonica","deherus","deherus"]);
 });
+
+test("Erste imports signed debits, a compact IBAN and repeated page opening",()=>{
+ const header=sample.split("\r\n").slice(0,9).join("\r\n");
+ const first=sample.split("\r\n").slice(0,13);
+ first.splice(10,0,header);
+ const result=parseBankCsv(Buffer.from(first.join("\r\n").replaceAll(current,"PL"+current.replaceAll(" ",""))
+  .replace(";20,00;;;;", ";-20,00;;;;")));
+ assert.equal(result.accounts[0].closingBalance,"95.00");
+ assert.equal(result.accounts[0].transactions.length,2);
+ assert.equal(result.accounts[0].transactions[0].amount,"-20.00");
+});

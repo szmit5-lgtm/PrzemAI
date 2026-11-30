@@ -186,8 +186,8 @@ class OrganizationInvestmentFinanceService{
 
   const eligible=documents.filter(doc=>assignedCompanyDirection(doc,link.nip)&&/^[A-Z]{3}$/.test(doc.currency.toUpperCase()));
   const row=reportForProjects({...reportInput,documents:eligible}).investments.find(item=>item.id===investment.id);
-  const invoices=eligible.slice(offset,offset+50).map(({id,invoiceNumber,issueDate,direction,currency,grossAmount})=>({
-   id,invoiceNumber,issueDate,direction,currency:currency.toUpperCase(),grossAmount
+  const invoices=eligible.slice(offset,offset+50).map(({id,invoiceNumber,issueDate,direction,currency,netAmount,grossAmount})=>({
+   id,invoiceNumber,issueDate,direction,currency:currency.toUpperCase(),netAmount,grossAmount
   }));
   return {year,mapping:row.accountMapping,totals:row.totals,months:row.months,invoices,
    nextOffset:offset+50<eligible.length?offset+50:null};

@@ -137,7 +137,7 @@ test("main dashboard displays balance cards after explicit company selection",()
  const widget=fs.readFileSync(path.join(__dirname,"../frontend/src/app/components/CompanyBankSnapshot.js"),"utf8");
  const bankPage=fs.readFileSync(path.join(__dirname,"../frontend/src/app/company/[id]/bank/page.js"),"utf8");
  const routes=fs.readFileSync(path.join(__dirname,"../api/routes/organizationRoutes.js"),"utf8");
- assert.match(main,/<CompanyBankSnapshot company=\{selectedOrg\|\|null\}/);
+ assert.match(main,/<CompanyBankSnapshot[^>]* company=\{selectedOrg\|\|null\}/);
  assert.match(widget,/getOrganizationBankSummary\(id\)/);
  assert.match(widget,/Rachunek VAT/);
  assert.match(widget,/Rachunek bieżący/);

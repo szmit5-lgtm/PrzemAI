@@ -60,11 +60,12 @@ function Finance({ organizationId, investmentId }) {
         : finance.totals.length === 0
           ? <p className="mt-3 text-slate-300">Brak przypisanych faktur KSeF w wybranym roku.</p>
           : <>
-            <p className="mt-3 text-sm text-slate-300">Kwoty brutto z faktur KSeF, według waluty i kierunku.</p>
+            <p className="mt-3 text-sm text-slate-300">Kwoty z faktur KSeF, według waluty i kierunku.</p>
             <ul className="my-3 grid gap-2 sm:grid-cols-2">
               {finance.totals.map(row => <li key={row.currency + row.direction} className="rounded-lg bg-white/5 p-3">
                 <p className="text-sm text-slate-300">{direction(row.direction)} · {row.count} faktur</p>
-                <strong>{row.missingGross ? "Niepełne dane (" + row.currency + ")" : amount(row.gross, row.currency)}</strong>
+                <strong>Netto {row.missingNet ? "niepełne dane" : amount(row.net, row.currency)}</strong>
+                <p className="text-xs text-slate-300">Brutto {row.missingGross ? "niepełne dane" : amount(row.gross, row.currency)}</p>
               </li>)}
             </ul>
             <h3 className="text-base font-semibold">Faktury</h3>
@@ -73,7 +74,10 @@ function Finance({ organizationId, investmentId }) {
                 <div className="min-w-0 break-words"><strong>{invoice.invoiceNumber || "Faktura bez numeru"}</strong>
                   <p className="text-slate-300">{direction(invoice.direction)} · {date.format(new Date(invoice.issueDate))}</p>
                 </div>
-                <span>{amount(invoice.grossAmount, invoice.currency)}</span>
+                <div>
+                  <strong>Netto {invoice.netAmount == null ? "—" : amount(invoice.netAmount, invoice.currency)}</strong>
+                  <p className="text-xs text-slate-300">Brutto {amount(invoice.grossAmount, invoice.currency)}</p>
+                </div>
               </li>)}
             </ul>
             <div className="flex flex-wrap gap-2">

@@ -63,3 +63,12 @@ test("history cursor advances only after both directions import successfully", a
   assert.equal(runs.filter(run => run.type === "xml").length, 2);
   assert.ok(runs.some(run => run.type === "xml" && run.args.data.metadata?.analysis?.version === 3));
 });
+
+test("KSeF accepts a streamed XML comment and prefixed Faktura, but rejects oversized bodies and DTD", async () => {
+  const id = "1234567890-20260601-123456789012-AB";
+  const read = body => new KsefClient({ accessToken: "fixture", fetchImpl: async () => new Response(body) }).getInvoiceXml(id);
+  const xml = '\uFEFF<?xml version="1.0"?>\n<!-- eksport -->\n<fa-3:Faktura xmlns:fa-3="urn:test"/>';
+  assert.match(await read(xml), /fa-3:Faktura/);
+  await assert.rejects(read("<!DOCTYPE Faktura><Faktura/>"), /Invalid or oversized/);
+  await assert.rejects(read("<Faktura>"+"ą".repeat(1_000_000)+"</Faktura>"), /exceeds size limit/);
+});

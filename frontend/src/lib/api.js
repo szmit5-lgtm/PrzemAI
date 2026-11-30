@@ -730,10 +730,10 @@ export async function downloadOrganizationBankFile(orgId,fileId){
 }
 export async function getOrganizationBankMonthlyReport(orgId,year){
  return request("/api/organizations/"+encodeURIComponent(orgId)+
-  "/bank/monthly/"+encodeURIComponent(year));
+  "/bank/monthly/"+encodeURIComponent(year), {cache:"no-store"});
 }
 export async function getOrganizationBankSummary(orgId){
- return request("/api/organizations/"+encodeURIComponent(orgId)+"/bank/summary");
+ return request("/api/organizations/"+encodeURIComponent(orgId)+"/bank/summary", {cache:"no-store"});
 }
 
 export async function activateOrganizationMember(orgId,membershipId){

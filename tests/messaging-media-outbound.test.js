@@ -83,3 +83,27 @@ test("bounded voice shares the daily and monthly reservation and fails closed wi
   assert.match(query[1].sql, /OpenAIMonthlyBudget/);
   assert.deepEqual(query[1].values, [300n, 300n, 400n, 400n]);
 });
+
+test("WhatsApp validates voice bytes before using the transcription budget", async () => {
+  const bytes = Buffer.from("voice");
+  const { createHash } = require("node:crypto");
+  const hash = createHash("sha256").update(bytes).digest("base64");
+  async function decode(sha256, file_size = bytes.length) {
+    return fromWhatsApp({ id: "42", type: "audio" }, "700", {
+      token: "synthetic",
+      fetchRequest: async url => url.startsWith("https://graph.facebook.com/")
+        ? Response.json({ id: "42", url: "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=42",
+          mime_type: "Audio/Ogg; codecs=opus", file_size, sha256 })
+        : new Response(bytes),
+      transcriber: { transcribe: async ({ buffer }) => {
+        assert.ok([hash, Buffer.from(hash, "base64").toString("hex")].includes(sha256));
+        assert.equal(file_size, bytes.length);
+        return buffer.toString();
+      } }
+    });
+  }
+  assert.deepEqual(await decode(hash), { transcript: "voice" });
+  assert.deepEqual(await decode(Buffer.from(hash, "base64").toString("hex")), { transcript: "voice" });
+  await assert.rejects(decode("AAAA"), /integrity/);
+  await assert.rejects(decode(hash, 1), /limit/);
+});

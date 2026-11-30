@@ -2,7 +2,7 @@
 import {useEffect,useMemo,useState} from "react";
 import Link from "next/link";
 import {ArrowUpRight,Landmark,Wallet,ShieldCheck,RefreshCw} from "lucide-react";
-import {getOrganizationBankSummary} from "@/lib/api";
+import {getOrganizationBankSummary,getOrganizationBankMonthlyReport} from "@/lib/api";
 
 const cents=value=>{
  const match=/^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(value??"").trim());
@@ -10,11 +10,11 @@ const cents=value=>{
  const result=BigInt(match[2])*100n+BigInt((match[3]||"").padEnd(2,"0")||"0");
  return match[1]==="-"?-result:result;
 };
-const showMoney=value=>{
+const showMoney=(value,currency="PLN")=>{
  if(value===null)return "—";
  const negative=value<0n,amount=negative?-value:value;
  return (negative?"−":"")+new Intl.NumberFormat("pl-PL").format(amount/100n)+","+
-  String(amount%100n).padStart(2,"0")+" zł";
+  String(amount%100n).padStart(2,"0")+(currency==="PLN"?" zł":" "+currency);
 };
 function summarize(accounts,kind){
  const selected=accounts.filter(x=>x.accountType===kind&&x.currency==="PLN");
@@ -32,6 +32,24 @@ export default function CompanyBankSnapshot({company,refreshKey=0}){
  const [error,setError]=useState("");
  const [localRefresh,setLocalRefresh]=useState(0);
  const id=company?.id||null;
+ const [flowsOpen,setFlowsOpen]=useState(false);
+ const [flows,setFlows]=useState(null);
+ const [flowsError,setFlowsError]=useState("");
+ const latestDate=items.map(item=>String(item.balanceDate||"").slice(0,10)).sort().at(-1);
+ const reportYear=latestDate?Number(latestDate.slice(0,4)):null;
+ useEffect(()=>{
+  if(!flowsOpen||!id||!reportYear)return;
+  let active=true;
+  setFlows(null);setFlowsError("");
+  getOrganizationBankMonthlyReport(id,reportYear).then(({data})=>{
+   if(!active)return;
+   if(data?.organizationId!==id||data?.year!==reportYear||!Array.isArray(data.months))
+    throw new Error("Serwer nie potwierdził zestawienia spółki.");
+   const month=data.months.findLast(entry=>entry.currencies?.some(row=>row.transactions>0));
+   setFlows({month:month?.month,rows:month?.currencies?.filter(row=>row.transactions>0)||[]});
+  }).catch(err=>{if(active)setFlowsError(err?.message||"Nie udało się pobrać przepływów.");});
+  return()=>{active=false;};
+ },[id,reportYear,flowsOpen,refreshKey,localRefresh]);
  useEffect(()=>{
   if(!id){setItems([]);setError("");setLoading(false);return;}
   let active=true;setItems([]);setError("");setLoading(true);
@@ -98,9 +116,20 @@ export default function CompanyBankSnapshot({company,refreshKey=0}){
     </div>
     {items.some(x=>x.balance!=null)&&<p className="mt-3 text-xs leading-5 text-slate-400">
      Szczegóły: {items.map(x=>((x.accountType==="VAT"?"VAT":"Bieżący")+
-      " ••••"+x.ibanSuffix+": "+(cents(x.balance)===null?"brak salda":showMoney(cents(x.balance)))+
+      " ••••"+x.ibanSuffix+": "+(cents(x.balance)===null?"brak salda":showMoney(cents(x.balance),x.currency))+
       (x.balanceDate?" ("+formatDate(String(x.balanceDate).slice(0,10))+")":""))).join(" · ")}
     </p>}
+    {reportYear&&<details open={flowsOpen} className="mt-4 text-sm" onToggle={event=>setFlowsOpen(event.currentTarget.open)}>
+     <summary className="cursor-pointer font-semibold text-cyan-100">Wpływy i wydatki z wyciągów</summary>
+     {flowsOpen&&(flowsError?<p role="status">{flowsError}</p>:!flows?<p role="status">Pobieram przepływy…</p>:
+      !flows.rows.length?<p>Brak operacji w {reportYear} r.</p>:<div className="mt-2 space-y-2">
+       <p>{String(flows.month).padStart(2,"0")}/{reportYear} · Ostatni miesiąc z operacjami w zestawieniu</p>
+       <ul>{flows.rows.map(row=><li key={row.currency}>
+        {row.currency} · Wpływy {showMoney(cents(row.inflows),row.currency)} · Wydatki {showMoney(cents(row.outflows),row.currency)} · {row.transactions} operacji
+       </li>)}</ul>
+       <Link href={"/company/"+encodeURIComponent(id)+"/bank/reports"} className="text-cyan-100 underline">Szczegóły rachunków i kontrahentów</Link>
+      </div>)}
+    </details>}
    </>}
  </section>;
 }

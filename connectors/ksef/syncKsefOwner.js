@@ -73,6 +73,7 @@ async function syncKsefOwner({
     if (status) return "HTTP_" + status[1];
     if (/identifier/.test(message)) return "INVALID_IDENTIFIER";
     if (/Invalid or oversized/.test(message)) return "INVALID_XML";
+    if (/exceeds size limit/.test(message)) return "XML_TOO_LARGE";
     if (/network|stream/.test(message)) return "NETWORK";
     return "OTHER";
   }

@@ -1,5 +1,6 @@
 "use strict";
 
+const { createHash } = require("node:crypto");
 const { MAX_FILE, extractAttachment } = require("./ChatAttachmentService");
 const { VoiceTranscriptionService } = require("./VoiceTranscriptionService");
 
@@ -39,18 +40,25 @@ async function fromWhatsApp(media, phoneNumberId, {
   const metadataResponse = await fetchRequest(
     `https://graph.facebook.com/v24.0/${media.id}?phone_number_id=${phoneNumberId}`, options);
   const data = JSON.parse((await boundedBody(metadataResponse, 16384)).toString());
-  const mime = String(data.mime_type || "").split(";")[0];
+  const mime = String(data.mime_type || "").split(";")[0].trim().toLowerCase();
   const extension = MIME_BY_TYPE[media.type]?.[mime];
   const limit = media.type === "audio" ? AUDIO_LIMIT : MAX_FILE;
-  if (!extension || String(data.id) !== media.id || !Number.isSafeInteger(Number(data.file_size)) ||
-      Number(data.file_size) < 1 || Number(data.file_size) > limit) throw new Error("Unsupported WhatsApp media");
+  const advertisedSize = Number(data.file_size);
+  if (!extension || String(data.id) !== media.id || !Number.isSafeInteger(advertisedSize) ||
+      advertisedSize < 1 || advertisedSize > limit) throw new Error("Unsupported WhatsApp media");
 
   const url = new URL(data.url);
   if (url.origin !== "https://lookaside.fbsbx.com" || url.username || url.password ||
       !url.pathname.startsWith("/whatsapp_business/attachments/"))
     throw new Error("Untrusted WhatsApp media location");
-  const buffer = await boundedBody(await fetchRequest(url.href, options), limit);
-  if (buffer.length !== Number(data.file_size)) throw new Error("WhatsApp media size mismatch");
+  const buffer = await boundedBody(await fetchRequest(url.href, options), advertisedSize);
+  if (buffer.length !== advertisedSize) throw new Error("WhatsApp media size mismatch");
+  if (data.sha256 != null) {
+    const digest = typeof data.sha256 === "string" && Buffer.from(data.sha256,
+      /^[a-f0-9]{64}$/i.test(data.sha256) ? "hex" : "base64");
+    if (!digest || !createHash("sha256").update(buffer).digest().equals(digest))
+      throw new Error("WhatsApp media integrity mismatch");
+  }
   return media.type === "audio"
     ? { transcript: await transcriber.transcribe({ buffer, filename: "audio." + extension, contentType: mime }) }
     : { attachment: await extract({ buffer, originalname: "whatsapp." + extension }) };
@@ -70,7 +78,7 @@ async function fromTelegram(message, { fetchRequest = fetch, token = process.env
   const filePath = metadata.result?.file_path;
   if (!/^(?:documents|photos)\/[a-zA-Z0-9_-]+\.(?:pdf|docx|xlsx|jpe?g|png)$/i.test(filePath || ""))
     throw new Error("Unsupported Telegram location");
-  const buffer = await boundedBody(await fetchRequest(`https://api.telegram.org/file/bot${token}/${filePath}`, options), MAX_FILE);
+  const buffer = await boundedBody(await fetchRequest(`https://api.telegram.org/file/bot${token}/${filePath}`, options), media.file_size);
   if (buffer.length !== media.file_size) throw new Error("Telegram media size mismatch");
   return extract({ buffer, originalname: name });
 }
