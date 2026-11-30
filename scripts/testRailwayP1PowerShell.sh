@@ -278,7 +278,7 @@ sql -c "INSERT INTO \"Organization\" (id, name, slug, \"updatedAt\") VALUES ('de
 source_count=$(sql -c 'SELECT count(*) FROM "_prisma_migrations"')
 source_mode=(-Cloud)
 if [[ "$PRZEMAI_FIXTURE_MAJOR" == 18 ]]; then
-  source_mode=(-ProductionSshSource -ProductionSshIdentityFile "$sandbox/registered-ssh-key")
+  source_mode=(-ProductionSshSource -ProductionSshIdentityFile "$sandbox/registered-ssh-key" -BackupArchivePath "$sandbox/backup.dump")
 fi
 pwsh "${arguments[@]}" "${source_mode[@]}" -Candidate "$candidate" -ReceiptPath "$sandbox/receipt.json" > "$sandbox/output" 2>&1 || {
   cat "$sandbox/output" >&2
@@ -295,5 +295,9 @@ assert.notEqual(result.restoreCluster, result.productionCluster);
 assert.notEqual(result.restoreCluster, result.stagingCluster);
 assert.ok(result.pendingBefore.length);
 JS
+if [[ "$PRZEMAI_FIXTURE_MAJOR" == 18 ]]; then
+  sha=$(sha256sum "$sandbox/backup.dump" | cut -d" " -f1)
+  node -e 'const r = require(process.argv[1]); if (!r.backupRestoreVerified || r.backupArchiveSha256 !== process.argv[2]) process.exit(1)' "$sandbox/receipt.json" "$sha"
+fi
 test "$source_count" = "$(sql -c 'SELECT count(*) FROM "_prisma_migrations"')"
 echo 'PowerShell streamed a PostgreSQL dump, migrated the isolated copy and verified the unchanged source'
