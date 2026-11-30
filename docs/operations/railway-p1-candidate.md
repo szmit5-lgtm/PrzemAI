@@ -134,3 +134,83 @@ pwsh -NoProfile -File .\scripts\Invoke-RailwayP1.ps1 -Candidate fd8abc556f5fb8c7
 ```
 
 Skrypt potwierdza powiązania i różne identyfikatory klastrów, a następnie przesyła binarne archiwum bez zapisu pliku, bez TTY, do izolowanego `pg_restore`. Odrzuca niezgodną wersję źródła i nieudany eksport lub import. Na kopii sprawdza rejestr migracji, kolejki, powiązanie Dekoniki oraz zachowanie liczby użytkowników, spółek, członkostw i dokumentów finansowych. Raport potwierdza te kontrole próby. Wdrożenie wymaga także potwierdzenia testów funkcjonalnych, autoryzacji między spółkami oraz gotowości obrazu rollbacku według procedury P1.
+
+## Rollout po próbie na rzeczywistej kopii
+
+Operator zgłosił PASS dla fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3 z 30 listopada 2026 o 23:29:51 czasu polskiego. Raport obejmuje 7 migracji, puste kolejki w obu kontrolach i zachowanie liczebności kluczowych tabel. Skrypt usunął próbny klaster. Przed przełączeniem potrzebny jest odrębny, aktualny i dostępny punkt odtworzenia produkcji.
+
+### Kontrola odczytowa i artefakt
+
+W istniejącej zalogowanej sesji PowerShell z Railway, Vercel, GitHub CLI i lokalnym Dockerem:
+
+    git pull --ff-only origin release/przemai-p1-candidate
+    if ($LASTEXITCODE -eq 0) {
+        pwsh -NoProfile -File .\scripts\Test-P1Rollout.ps1 -RailwayCli $railwayExe -ReceiptPath (Read-Host 'Ścieżka raportu PASS z 30.11, 23:29') -WwwProductionUrl (Read-Host 'Istniejąca domena HTTPS produkcyjnego WWW')
+    }
+
+Skrypt listuje obecne deploymenty, sprawdza powiązanie raportu z kandydatem, pobiera sprawdzony obraz rollbacku z CI, sprawdza wewnętrzne SHA-256, ładuje go wyłącznie do lokalnego Dockera i sprawdza etykietę rewizji. Spisz aktualne ID i SHA wszystkich usług oraz istniejący mechanizm wdrożenia i powrotu do obrazu rollbacku w Railway. Lokalny docker load nie zapewnia dostępności obrazu dla Railway.
+
+W Railway sprawdź **respectful-light → production → wolumen Postgres → Backups**. Zapisz identyfikator, datę, retencję i wskazywany wolumen istniejącej ważnej kopii. Potwierdź udokumentowaną możliwość odtworzenia do osobnego klastra przy obecnym budżecie. Próba SSH dowodzi odtworzenia logicznego dumpu na kopii. Odtworzenie konkretnej migawki Railway pozostaje osobną kontrolą. Gdy brakuje trwałego punktu odtworzenia lub ścieżki rollbacku, zakończ przed zatrzymaniem usług. Nie przywracaj kopii nad działającą bazą.
+
+### Przełączenie
+
+**Zatrzymaj rollout starego SHA.** Worker w fd8abc5 korzysta z preflightu z porównaniem surowego SHA-256 i odrzuci znane wpisy CRLF. Wynik próby pochodzi z poprawionych narzędzi 09acc2d. Przed przełączeniem zatwierdź 09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7 jako wspólny SHA API, WWW i workera. Sprawdzono w Git, że zmiany między tymi SHA obejmują narzędzia wydania, testy i dokumentację, a bajty migracji i kod aplikacji są identyczne. Stage tego SHA i sprawdź start z bramką workera oraz aktualny punkt odtworzenia. Raport dla fd8abc5 dokumentuje wykonaną próbę, a nie zatwierdzenie nowego SHA.
+
+
+Wcześniej potwierdź okno, izolację ruchu przychodzącego, wyłączenie wysyłki i harmonogramów, budżety AI oraz produkcyjne źródła Railway i Vercel. Przygotuj zweryfikowany checkout kandydata na istniejącym prywatnym hoście migratora z zainstalowanymi zależnościami i zaufanym dostępem do bazy. Polecenia korzystają z lokalnych zmiennych operatora wskazujących istniejące zasoby. Zatrzymaj się przy braku któregokolwiek z nich.
+
+1. Wstrzymaj ruch i zakończ cykl obecnego workera zgodnie z procedurą P0. Potwierdź zerową liczbę aktywnych replik we wszystkich regionach i brak uruchomionych zadań na **aktualnej produkcji**, następnie zatrzymaj poprzednie API na czas migracji. Zapisz ID starych deploymentów.
+2. Na zatwierdzonym hoście migratora ustaw zmienne kontrolne EXPECTED_DATABASE_NAME i EXPECTED_WHATSAPP_PHONE_NUMBER_ID w procesie zgodnie z procedurą. Potwierdź klaster 7673220878021664822 przez to samo zaufane połączenie. Wykonaj jednokrotnie z dokładnego checkoutu kandydata:
+
+       if ((git rev-parse HEAD) -cne '09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7') { throw 'Nieprawidłowy SHA migratora' }
+       node scripts/preflightP1.js before
+       if ($LASTEXITCODE -ne 0) { throw 'Preflight before failed' }
+       & .\node_modules\.bin\prisma migrate deploy
+       if ($LASTEXITCODE -ne 0) { throw 'Migracja zatrzymana. Zachowaj log' }
+       node scripts/preflightP1.js after
+       if ($LASTEXITCODE -ne 0) { throw 'Preflight after failed' }
+
+   Publiczny endpoint odrzucił verify-full. Wymagany jest zweryfikowany prywatny dostęp migratora. Przed wykonaniem potwierdź też, że wdrożenie API nie uruchomi drugiej migracji automatycznie.
+3. Wdróż API z czystego checkoutu kandydata do istniejącej usługi. Potwierdź, że Railway pobiera katalog główny tego checkoutu i uruchamia właściwy start. W osobnej sesji z istniejącą tożsamością Railway:
+
+       $project = '8b898b94-7bca-4a34-af28-8f114d776825'
+       if ((git rev-parse HEAD) -cne '09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7' -or (git status --porcelain)) { throw 'Wymagany czysty checkout P1' }
+       & $railwayExe whoami
+       if ($LASTEXITCODE -ne 0) { throw 'Brak sesji Railway' }
+       & $railwayExe up --ci --project $project --environment production --service PrzemAI --path-as-root (Get-Location).Path
+       if ($LASTEXITCODE -ne 0) { throw 'Błąd wdrożenia API' }
+       & $railwayExe deployment list --project $project --environment production --service PrzemAI --limit 3
+
+   Potwierdź ukończenie wdrożenia, pochodzenie artefaktu i health. Odpowiedź po buildzie nie poświadcza działającego API.
+4. Promuj wyłącznie już sprawdzony deployment Vercel wskazujący dokładny SHA kandydata i właściwy produkcyjny origin API. Zmienna $VerifiedVercelDeploymentUrl to adres zatwierdzonego deploymentu z projektu przem-ai. Ustaw PRZEMAI_SMOKE_API i PRZEMAI_SMOKE_WEB na zaufane adresy HTTPS bez ścieżek.
+
+       vercel inspect $VerifiedVercelDeploymentUrl
+       if ($LASTEXITCODE -ne 0) { throw 'Niezweryfikowane wdrożenie WWW' }
+       # Po potwierdzeniu SHA, projektu i originu API:
+       vercel promote $VerifiedVercelDeploymentUrl
+       if ($LASTEXITCODE -ne 0) { throw 'Promocja WWW nie powiodła się' }
+       node scripts/preflightP1.js smoke
+       if ($LASTEXITCODE -ne 0) { throw 'Smoke API lub WWW nie przeszedł' }
+
+   Samo scalenie PR #114 do main może uruchomić inne wdrożenie WWW.
+5. Przy wciąż zatrzymanych replikach workera potwierdź start command node scripts/startGuardedP1Worker.js i jego niezbędną konfigurację z sekcji o kolejce. Wdróż ten sam czysty checkout do PrzemAI-worker-production poleceniem z kroku API z nazwą workera. Po potwierdzeniu SHA i braku drugiego workera uruchom jedną replikę w istniejącym regionie potwierdzonym przez operatora:
+
+       & $railwayExe scale --project $project --environment production --service PrzemAI-worker-production "$($VerifiedWorkerRegion)=1"
+       if ($LASTEXITCODE -ne 0) { throw 'Nie udało się uruchomić jednej repliki' }
+       & $railwayExe deployment list --project $project --environment production --service PrzemAI-worker-production --limit 3
+
+   Zweryfikuj start z bramką bezpieczeństwa, pierwszy cykl i brak duplikacji przed wznowieniem ruchu. Jeśli Railway nie zachowuje zerowej liczby replik podczas wdrożenia obrazu albo nie ma istniejącej zatwierdzonej konfiguracji startowej, zakończ przed wdrożeniem workera.
+
+### Kontrola powdrożeniowa bez wysyłki
+
+| Obszar | Kryterium zaliczenia |
+| --- | --- |
+| API i WWW | Health, odmowa anonimowego czatu, działające logowanie i strony Meta oraz udokumentowany ten sam SHA usług. |
+| General Agent | Otwórz wcześniej zapisaną rozmowę i zakończony plan. Sprawdź widoczność ról oraz uprawnionych danych. Wykonanie nowego planu i pamięci weryfikuje CI z mockiem AI. |
+| Finanse | Porównaj zapisane salda bieżącego/VAT, agregaty KSeF i daty z wcześniejszym stanem. Nie uruchamiaj synchronizacji banku ani KSeF. |
+| Inwestycje i izolacja | Na istniejących kontach sprawdź otwarcie przypisanej inwestycji i odmowę dla nieprzypisanej inwestycji lub innej spółki. Powtórz odczyt finansów bez dostępu finansowego. |
+| Telegram | Sprawdź istniejące powiązanie i widoczność uprawnionej rozmowy oraz odmowę odczytu obcego wątku. Przygotowanie odpowiedzi i deduplikację sprawdza CI z mockiem. |
+| WhatsApp | Sprawdź autoryzowany odczyt istniejących rozmów i status usługi oraz domyślnie wyłączoną automatyczną wysyłkę. Podpis webhooka, statusy i deduplikację sprawdza CI z mockiem Meta. |
+| Worker | Dokładnie jedna replika i prawidłowy komunikat preflight oraz pierwszy cykl. Brak podwójnego pobrania i nieoczekiwanych wywołań integracji. |
+
+Przy błędzie zatrzymaj wznawianie ruchu. Zachowaj wykonane migracje. Przywracaj wyłącznie zweryfikowany obraz f04909be i poprzednie zgodne wdrożenie WWW po potwierdzeniu zabezpieczeń AI, kanałów i kolejki dla rollbacku.
