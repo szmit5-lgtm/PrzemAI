@@ -1,0 +1,137 @@
+name: Railway P1 production-copy rehearsal
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  P1_CANDIDATE: fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3
+  P1_REHEARSAL_CODE: e6b4894f9cae3c2205156a55b0e76257ad34b64e
+  P1_POSTGRES_IMAGE: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+
+concurrency:
+  group: railway-p1-production-copy
+  cancel-in-progress: false
+
+jobs:
+  rehearse:
+    if: github.ref == 'refs/heads/main'
+    environment: railway-p1-rehearsal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.P1_REHEARSAL_CODE }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify candidate and prepare tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$P1_REHEARSAL_CODE" ]]
+          git cat-file -e "$P1_CANDIDATE^{commit}"
+          git merge-base --is-ancestor "$P1_CANDIDATE" HEAD
+          sudo apt-get update -qq
+          if ! apt-cache show postgresql-client-18 >/dev/null 2>&1; then
+            keydir=$(mktemp -d "$RUNNER_TEMP/railway-pgdg.XXXXXX")
+            curl --fail --silent --show-error --location --max-time 30 \
+              https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$keydir/pgdg.asc"
+            fingerprint=$(gpg --batch --homedir "$keydir" --with-colons --show-keys "$keydir/pgdg.asc" | awk -F: '$1=="fpr"{print $10; exit}')
+            [[ "$fingerprint" == B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ]]
+            sudo install -m 0644 "$keydir/pgdg.asc" /usr/share/keyrings/przemai-pgdg.asc
+            printf '%s\n' 'deb [signed-by=/usr/share/keyrings/przemai-pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/przemai-pgdg.list >/dev/null
+            sudo apt-get update -qq
+          fi
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+          tools=$(mktemp -d "$RUNNER_TEMP/railway-p1-tools.XXXXXX")
+          curl --fail --silent --show-error --location --max-time 60 \
+            https://github.com/railwayapp/cli/releases/download/v5.77.0/railway-v5.77.0-x86_64-unknown-linux-musl.tar.gz \
+            -o "$tools/railway.tar.gz"
+          echo "65d52da2650171a3bf0c752e3eb6f533a948b0aaf7475f48f1cb26c8c6c5fed9  $tools/railway.tar.gz" | sha256sum --check
+          tar -xzf "$tools/railway.tar.gz" -C "$tools" railway
+          chmod +x "$tools/railway"
+          printf '%s\n' /usr/lib/postgresql/18/bin "$tools" >> "$GITHUB_PATH"
+      - name: Rehearse with protected Railway access
+        shell: pwsh
+        env:
+          P1_RAILWAY_PRODUCTION_TOKEN: ${{ secrets.P1_RAILWAY_PRODUCTION_TOKEN }}
+          P1_RAILWAY_PRODUCTION_DB_TOKEN: ${{ secrets.P1_RAILWAY_PRODUCTION_DB_TOKEN }}
+          P1_RAILWAY_STAGING_DB_TOKEN: ${{ secrets.P1_RAILWAY_STAGING_DB_TOKEN }}
+          P1_PRODUCTION_DB_PROJECT_ID: ${{ vars.P1_PRODUCTION_DB_PROJECT_ID }}
+          P1_PRODUCTION_DB_ENVIRONMENT: ${{ vars.P1_PRODUCTION_DB_ENVIRONMENT }}
+          P1_STAGING_DB_PROJECT_ID: ${{ vars.P1_STAGING_DB_PROJECT_ID }}
+          P1_STAGING_DB_ENVIRONMENT: ${{ vars.P1_STAGING_DB_ENVIRONMENT }}
+          P1_RAILWAY_STAGING_TOKEN: ${{ secrets.P1_RAILWAY_STAGING_TOKEN }}
+          P1_PRODUCTION_READONLY_URL: ${{ secrets.P1_PRODUCTION_READONLY_URL }}
+          P1_RAILWAY_STAGING_SSH_API_TOKEN: ${{ secrets.P1_RAILWAY_STAGING_SSH_API_TOKEN }}
+          P1_STAGING_SSH_PRIVATE_KEY: ${{ secrets.P1_STAGING_SSH_PRIVATE_KEY }}
+          P1_STAGING_SSH_KNOWN_HOSTS: ${{ vars.P1_STAGING_SSH_KNOWN_HOSTS }}
+          P1_STAGING_READONLY_URL: ${{ secrets.P1_STAGING_READONLY_URL }}
+          P1_PRODUCTION_DB_SERVICE: ${{ vars.P1_PRODUCTION_DB_SERVICE }}
+          P1_PRODUCTION_WORKER: ${{ vars.P1_PRODUCTION_WORKER }}
+          P1_PRODUCTION_API: ${{ vars.P1_PRODUCTION_API }}
+          P1_STAGING_DB_SERVICE: ${{ vars.P1_STAGING_DB_SERVICE }}
+          P1_STAGING_WORKER: ${{ vars.P1_STAGING_WORKER }}
+          P1_STAGING_API: ${{ vars.P1_STAGING_API }}
+          P1_STAGING_ENVIRONMENT: ${{ vars.P1_STAGING_ENVIRONMENT }}
+          P1_DATABASE_NAME: ${{ vars.P1_DATABASE_NAME }}
+          P1_WHATSAPP_PHONE_ID: ${{ vars.P1_WHATSAPP_PHONE_ID }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $settings = @{
+            Candidate = $env:P1_CANDIDATE
+            ProductionDatabaseService = $env:P1_PRODUCTION_DB_SERVICE
+            ProductionWorkerService = $env:P1_PRODUCTION_WORKER
+            StagingDatabaseService = $env:P1_STAGING_DB_SERVICE
+            StagingApiService = $env:P1_STAGING_API
+            ExpectedWhatsAppPhoneNumberId = $env:P1_WHATSAPP_PHONE_ID
+            PostgresMajor = 18
+            PostgresImage = $env:P1_POSTGRES_IMAGE
+            TimeoutSeconds = 1500
+            Cloud = $true
+            ReceiptPath = Join-Path $env:RUNNER_TEMP 'p1-receipt.json'
+          }
+          if ($env:P1_STAGING_WORKER) { $settings.StagingWorkerService = $env:P1_STAGING_WORKER }
+          if ($env:P1_PRODUCTION_DB_PROJECT_ID) { $settings.ProductionDatabaseProjectId = $env:P1_PRODUCTION_DB_PROJECT_ID }
+          if ($env:P1_PRODUCTION_DB_ENVIRONMENT) { $settings.ProductionDatabaseEnvironment = $env:P1_PRODUCTION_DB_ENVIRONMENT }
+          if ($env:P1_STAGING_DB_PROJECT_ID) { $settings.StagingDatabaseProjectId = $env:P1_STAGING_DB_PROJECT_ID }
+          if ($env:P1_STAGING_DB_ENVIRONMENT) { $settings.StagingDatabaseEnvironment = $env:P1_STAGING_DB_ENVIRONMENT }
+          if ($env:P1_PRODUCTION_API) { $settings.ProductionApiService = $env:P1_PRODUCTION_API }
+          if ($env:P1_STAGING_ENVIRONMENT) { $settings.StagingEnvironment = $env:P1_STAGING_ENVIRONMENT }
+          if ($env:P1_DATABASE_NAME) { $settings.ExpectedDatabaseName = $env:P1_DATABASE_NAME }
+          if ($settings.Values -contains '') { throw 'P1_MISSING_PROTECTED_ENVIRONMENT_VARIABLE' }
+          $identity = $null
+          $knownHosts = $null
+          $configCreated = $false
+          $sshConfig = Join-Path $HOME '.ssh/config'
+          try {
+            if ($env:P1_STAGING_SSH_PRIVATE_KEY) {
+              if (!$env:P1_STAGING_SSH_KNOWN_HOSTS -or !$env:P1_RAILWAY_STAGING_SSH_API_TOKEN -or
+                  (Test-Path -LiteralPath $sshConfig)) { throw 'P1_VERIFIED_STAGING_SSH_CONFIG_REQUIRED' }
+              New-Item -ItemType Directory -Force -Path (Split-Path -Parent $sshConfig) | Out-Null
+              $identity = Join-Path $env:RUNNER_TEMP 'p1-staging-identity'
+              $knownHosts = Join-Path $env:RUNNER_TEMP 'p1-staging-known-hosts'
+              $null = & install -m 600 /dev/null $identity
+              if ($LASTEXITCODE -ne 0) { throw 'P1_SSH_KEY_FILE_FAILED' }
+              [IO.File]::WriteAllText($identity, $env:P1_STAGING_SSH_PRIVATE_KEY.TrimEnd() + "`n")
+              [IO.File]::WriteAllText($knownHosts, $env:P1_STAGING_SSH_KNOWN_HOSTS.TrimEnd() + "`n")
+              $options = "Host *`n    BatchMode yes`n    IdentitiesOnly yes`n    StrictHostKeyChecking yes`n    UserKnownHostsFile `"$knownHosts`"`n"
+              New-Item -ItemType File -Path $sshConfig -Value $options | Out-Null
+              $configCreated = $true
+              $settings.StagingSshIdentityFile = $identity
+            }
+            Remove-Item Env:P1_STAGING_SSH_PRIVATE_KEY -ErrorAction SilentlyContinue
+            $null = & ./scripts/Invoke-RailwayP1.ps1 @settings
+          } finally {
+            if ($identity) { Remove-Item -LiteralPath $identity -ErrorAction SilentlyContinue }
+            if ($knownHosts) { Remove-Item -LiteralPath $knownHosts -ErrorAction SilentlyContinue }
+            if ($configCreated) { Remove-Item -LiteralPath $sshConfig -ErrorAction SilentlyContinue }
+          }
+          $report = Get-Content -Raw -LiteralPath $settings.ReceiptPath | ConvertFrom-Json
+          if ($report.result -ne 'PASS' -or $report.candidate -cne $env:P1_CANDIDATE -or $report.productionChanged) {
+            throw 'P1_INVALID_REHEARSAL_RECEIPT'
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "P1 production-copy rehearsal: PASS ($($report.candidate))."
