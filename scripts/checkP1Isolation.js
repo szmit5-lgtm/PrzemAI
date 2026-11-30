@@ -54,23 +54,53 @@ async function checkIsolation(db, phase, env = process.env) {
       throw new Error("PRODUCTION_QUEUE_HAS_IN_FLIGHT_WORK");
     const pending = await checkMigrations(tx, phase === "restore-before" ? "before" : "after");
     return { phase, isolated: phase !== "worker", queues, pending };
-  });
+  }, phase === "worker" ? undefined : { maxWait: 10000, timeout: 60000 });
 }
 
 async function main() {
   const phase = process.argv[2];
   validateEnvironment(phase, process.env);
-  const db = require("../lib/prisma");
+  const { PrismaClient } = require("@prisma/client");
+  const db = new PrismaClient();
   try { console.log(JSON.stringify(await checkIsolation(db, phase))); }
   finally { await db.$disconnect(); }
 }
 
+const isolationErrors = new Set([
+  "INVALID_ISOLATION_PHASE", "INVALID_CLUSTER_ATTESTATION", "RESTORE_EXTERNAL_INTEGRATIONS_NOT_ISOLATED",
+  "WORKER_CUTOVER_NOT_APPROVED", "CONNECTED_DATABASE_DOES_NOT_MATCH_ATTESTATION", "PRODUCTION_QUEUE_HAS_IN_FLIGHT_WORK",
+  "MIGRATION_LEDGER_MISMATCH", "MIGRATION_LEDGER_UNFINISHED", "MIGRATION_LEDGER_DUPLICATE",
+  "MIGRATION_LEDGER_UNKNOWN_MIGRATION", "MIGRATION_LEDGER_CHECKSUM_MISMATCH", "PRODUCTION_BASELINE_MISSING",
+  "MIGRATION_LEDGER_GAP", "MIGRATIONS_PENDING"
+]);
+
 function safeError(error) {
-  return /^[A-Z][A-Z0-9_]{2,80}$/.test(error.message) ? error.message : error.code || "ISOLATION_CHECK_FAILED";
+  if (isolationErrors.has(error?.message)) return error.message;
+  const code = error?.code || error?.errorCode;
+  if (code === "P2010") {
+    switch (error.meta?.code) {
+      case "42501": return "ISOLATION_DATABASE_PERMISSION";
+      case "42P01": case "42703": case "42883": return "ISOLATION_SCHEMA_INCOMPATIBLE";
+      case "57014": return "ISOLATION_QUERY_TIMEOUT";
+    }
+  }
+  switch (code) {
+    case "MODULE_NOT_FOUND": return "ISOLATION_RUNNER_MODULE_MISSING";
+    case "ENOENT": return "ISOLATION_MANIFEST_FILE_MISSING";
+    case "P1000": return "ISOLATION_DATABASE_AUTHENTICATION";
+    case "P1001": case "P1017": return "ISOLATION_DATABASE_UNREACHABLE";
+    case "P1002": case "P2024": case "P2028": return "ISOLATION_QUERY_TIMEOUT";
+    case "P1003": return "ISOLATION_DATABASE_MISSING";
+    case "P1010": return "ISOLATION_DATABASE_PERMISSION";
+    case "P1011": return "ISOLATION_DATABASE_TLS";
+    case "P1012": return "ISOLATION_PRISMA_CONFIGURATION";
+  }
+  if (error?.name === "PrismaClientInitializationError") return "ISOLATION_PRISMA_INITIALIZATION";
+  return "ISOLATION_CHECK_FAILED";
 }
 
 if (require.main === module) main().catch(error => {
-  console.error(safeError(error));
+  console.error("P1_ISOLATION_ERROR " + safeError(error));
   process.exitCode = 1;
 });
 

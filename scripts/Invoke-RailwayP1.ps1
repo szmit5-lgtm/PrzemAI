@@ -87,13 +87,38 @@ function Get-PgFailureCode([string]$Stderr) {
     }
 }
 
-function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}, [int]$CommandTimeoutSeconds = $TimeoutSeconds, [switch]$ClassifyPgFailure) {
+function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}, [int]$CommandTimeoutSeconds = $TimeoutSeconds, [switch]$ClassifyPgFailure, [switch]$IsolatedCheck) {
     $proc = Start-Tool $Command $Arguments $Environment
     try {
         $out = $proc.StandardOutput.ReadToEndAsync()
         $err = $proc.StandardError.ReadToEndAsync()
         if (!$proc.WaitForExit($CommandTimeoutSeconds * 1000)) { throw [P1PreflightException]::new('PROCESS_TIMEOUT') }
         if ($proc.ExitCode -ne 0) {
+            if ($IsolatedCheck) {
+                $known = @(
+                    'INVALID_ISOLATION_PHASE', 'INVALID_CLUSTER_ATTESTATION', 'RESTORE_EXTERNAL_INTEGRATIONS_NOT_ISOLATED',
+                    'WORKER_CUTOVER_NOT_APPROVED', 'CONNECTED_DATABASE_DOES_NOT_MATCH_ATTESTATION', 'PRODUCTION_QUEUE_HAS_IN_FLIGHT_WORK',
+                    'MIGRATION_LEDGER_MISMATCH', 'MIGRATION_LEDGER_UNFINISHED', 'MIGRATION_LEDGER_DUPLICATE',
+                    'MIGRATION_LEDGER_UNKNOWN_MIGRATION', 'MIGRATION_LEDGER_CHECKSUM_MISMATCH', 'PRODUCTION_BASELINE_MISSING',
+                    'MIGRATION_LEDGER_GAP', 'MIGRATIONS_PENDING', 'ISOLATION_RUNNER_MODULE_MISSING', 'ISOLATION_MANIFEST_FILE_MISSING',
+                    'ISOLATION_DATABASE_AUTHENTICATION', 'ISOLATION_DATABASE_UNREACHABLE', 'ISOLATION_QUERY_TIMEOUT',
+                    'ISOLATION_DATABASE_MISSING', 'ISOLATION_DATABASE_PERMISSION', 'ISOLATION_DATABASE_TLS',
+                    'ISOLATION_SCHEMA_INCOMPATIBLE', 'ISOLATION_PRISMA_CONFIGURATION', 'ISOLATION_PRISMA_INITIALIZATION', 'ISOLATION_CHECK_FAILED'
+                )
+                foreach ($line in ($err.GetAwaiter().GetResult() -split '\r?\n')) {
+                    if ($line -cmatch '^P1_ISOLATION_ERROR ([A-Z_]+)$' -and $known -ccontains $Matches[1]) {
+                        throw [P1PreflightException]::new($Matches[1])
+                    }
+                }
+                $code = switch ($proc.ExitCode) {
+                    125 { 'ISOLATION_DOCKER_START_FAILED' }
+                    126 { 'ISOLATION_RUNNER_NOT_EXECUTABLE' }
+                    127 { 'ISOLATION_RUNNER_NOT_FOUND' }
+                    137 { 'ISOLATION_RUNNER_KILLED' }
+                    default { 'ISOLATION_RUNNER_FAILED' }
+                }
+                throw [P1PreflightException]::new($code)
+            }
             if ($ClassifyPgFailure) { throw [P1PreflightException]::new((Get-PgFailureCode $err.GetAwaiter().GetResult())) }
             throw [P1PreflightException]::new("COMMAND_FAILED_$($proc.ExitCode)")
         }
@@ -322,13 +347,13 @@ function Copy-Database([hashtable]$Connection) {
     }
 }
 
-function Invoke-Isolated([string[]]$Arguments) {
+function Invoke-Isolated([string[]]$Arguments, [switch]$Check) {
     return Invoke-Tool $docker (@('run', '--rm', '--network', "container:$container",
         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp',
         '-e', "DATABASE_URL=$localUrl", '-e', 'PRZEMAI_RESTORE_MODE=true',
         '-e', 'OPENAI_DAILY_REQUEST_LIMIT=0', '-e', 'OPENAI_MONTHLY_BUDGET_PLN=0',
         '-e', "PRZEMAI_PRODUCTION_CLUSTER_ID=$production", '-e', "PRZEMAI_EXPECTED_CLUSTER_ID=$restore",
-        '-e', "PRZEMAI_EXPECTED_DATABASE_NAME=$database", $image) + $Arguments)
+        '-e', "PRZEMAI_EXPECTED_DATABASE_NAME=$database", $image) + $Arguments) -IsolatedCheck:$Check
 }
 
 try {
@@ -537,8 +562,12 @@ SELECT
     $phase = 'prepare-isolated-runner'
     New-Item -ItemType Directory -Path $temp | Out-Null
     $archive = Join-Path $temp 'candidate.tar'
-    $paths = @('package.json', 'package-lock.json', 'prisma', 'lib/prisma.js', 'lib/openAIRequestPolicy.js', 'scripts/checkP1Isolation.js',
-        'scripts/preflightP1.js', 'scripts/check-ai-release-budget.js')
+    $paths = @('package.json', 'package-lock.json', 'prisma', 'lib/openAIRequestPolicy.js')
+    $checks = Join-Path $temp 'checks'
+    New-Item -ItemType Directory -Path $checks | Out-Null
+    foreach ($file in @('checkP1Isolation.js', 'preflightP1.js', 'check-ai-release-budget.js')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $checks
+    }
     $null = Invoke-Tool $git (@('archive', '--output', $archive, $Candidate, '--') + $paths)
     $dockerfile = @'
 FROM __PINNED_POSTGRES_IMAGE__ AS postgres
@@ -547,6 +576,7 @@ WORKDIR /app
 COPY --from=postgres /usr/lib/*/libssl.so.3 /usr/lib/*/libcrypto.so.3 /usr/lib/
 RUN ldconfig
 ADD candidate.tar .
+COPY checks/ scripts/
 RUN npm ci --ignore-scripts --no-audit --no-fund && ./node_modules/.bin/prisma generate
 USER node
 '@
@@ -589,7 +619,7 @@ USER node
     Remove-Variable sourceConnection
 
     $phase = 'restore-before'
-    $before = Invoke-Isolated @('node', 'scripts/checkP1Isolation.js', 'restore-before') | ConvertFrom-Json
+    $before = Invoke-Isolated @('node', 'scripts/checkP1Isolation.js', 'restore-before') -Check | ConvertFrom-Json
     if (!$before.isolated -or $before.phase -ne 'restore-before') { throw [P1PreflightException]::new('RESTORE_BEFORE_INVALID') }
     $integritySql = 'SELECT (SELECT count(*) FROM "User"), (SELECT count(*) FROM "Organization"), (SELECT count(*) FROM "OrganizationMembership"), (SELECT count(*) FROM "FinancialDocument")'
     $integrityArgs = @('exec', $container, 'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1',
@@ -598,7 +628,7 @@ USER node
     $phase = 'migrate-isolated-copy'
     $null = Invoke-Isolated @('./node_modules/.bin/prisma', 'migrate', 'deploy')
     $phase = 'restore-after'
-    $after = Invoke-Isolated @('node', 'scripts/checkP1Isolation.js', 'restore-after') | ConvertFrom-Json
+    $after = Invoke-Isolated @('node', 'scripts/checkP1Isolation.js', 'restore-after') -Check | ConvertFrom-Json
     if (!$after.isolated -or $after.phase -ne 'restore-after' -or @($after.pending).Count -ne 0) { throw [P1PreflightException]::new('RESTORE_AFTER_INVALID') }
     $binding = Invoke-Tool $docker @('exec', $container, 'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1',
         '-U', 'postgres', '-d', $database, '-c', $orgQuery)

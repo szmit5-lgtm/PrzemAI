@@ -49,3 +49,29 @@ test("the worker cannot start against a copy or with tasks still in flight", asy
   await assert.rejects(checkIsolation(db, "worker", env), /PRODUCTION_QUEUE_HAS_IN_FLIGHT_WORK/);
   assert.equal(reads, 2);
 });
+
+test("isolation diagnostics classify known Prisma failures and suppress provider text", () => {
+  const { safeError } = require("../scripts/checkP1Isolation");
+  assert.equal(safeError({ code: "P2010", meta: { code: "42501", message: "private" } }), "ISOLATION_DATABASE_PERMISSION");
+  assert.equal(safeError({ code: "P2010", meta: { code: "42P01" } }), "ISOLATION_SCHEMA_INCOMPATIBLE");
+  assert.equal(safeError({ code: "P2028" }), "ISOLATION_QUERY_TIMEOUT");
+  assert.equal(safeError({ errorCode: "P1001" }), "ISOLATION_DATABASE_UNREACHABLE");
+  assert.equal(safeError({ message: "PRIVATE_VALUE", code: "SECRET_TOKEN" }), "ISOLATION_CHECK_FAILED");
+});
+
+test("migration check rejects unknown, altered, unfinished and duplicate ledger entries", async () => {
+  const { checkMigrations } = require("../scripts/preflightP1");
+  const { readFileSync } = require("node:fs");
+  const { createHash } = require("node:crypto");
+  const name = "20261113225000_whatsapp_messages";
+  const checksum = createHash("sha256").update(readFileSync(require.resolve("../prisma/migrations/" + name + "/migration.sql"))).digest("hex");
+  const row = { name, checksum, finished: true };
+  for (const [rows, code] of [
+    [[{ ...row, name: "unknown" }], "MIGRATION_LEDGER_UNKNOWN_MIGRATION"],
+    [[{ ...row, checksum: "altered" }], "MIGRATION_LEDGER_CHECKSUM_MISMATCH"],
+    [[{ ...row, finished: false }], "MIGRATION_LEDGER_UNFINISHED"],
+    [[row, row], "MIGRATION_LEDGER_DUPLICATE"]
+  ]) {
+    await assert.rejects(checkMigrations({ $queryRaw: async () => rows }, "before"), { message: code });
+  }
+});
