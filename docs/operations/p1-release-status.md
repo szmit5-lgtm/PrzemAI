@@ -1,0 +1,21 @@
+# Stan wdrożenia P1
+
+Ostatnia weryfikacja odnośników Git, 30 listopada 2026. [Procedura wydania](railway-p1-candidate.md)
+
+## Potwierdzone technicznie
+
+- Zatwierdzony kod wdrożenia to `fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3`. Testy, migracje oraz rollback na syntetycznym PostgreSQL zostały zakończone dla tego SHA. [CI backendu](https://github.com/szmit5-lgtm/PrzemAI/actions/runs/46385059399) · [CI WWW](https://github.com/szmit5-lgtm/PrzemAI/actions/runs/46385059222)
+- [PR #114](https://github.com/szmit5-lgtm/PrzemAI/pull/114) przy SHA `820740d03b3e0c931da29e66340fc6d539db6638` dodaje jeden workflow. Workflow działa ręcznie z `main` i pobiera dokładnie zatwierdzony SHA. `main` nadal wskazuje `62e2bc726f5081728c95a16357be573a578f5fa9`.
+- GitHub wylistował artefakt rollbacku `15359438722` w zakończonym teście. Próba pobrania bez dostępu zwróciła HTTP 404. Suma pakietu GitHub i suma archiwum obrazu są odrębnymi kontrolami. [Artefakty CI](https://github.com/szmit5-lgtm/PrzemAI/actions/runs/46385059399#artifacts)
+
+## Stan zgłoszony przez właściciela
+
+- Ostatnio zgłoszone SHA produkcyjnego backendu to `198d58c5b96c3cde83424280443ed62d9be7cb0f`. Bieżący SHA produkcji wymaga sprawdzenia w Railway.
+- Właściciel zgłosił wcześniejsze pobranie obrazu rollbacku. Lokalizacja zatwierdzonej kopii i jej suma są do potwierdzenia.
+
+## Bramki przed wdrożeniem
+
+1. Odczytaj konfigurację źródeł produkcyjnych w Railway i Vercel. Ustal, czy scalenie do `main` uruchomi deploy. Sprawdź też reguły środowiska GitHub `railway-p1-rehearsal`. W wariancie z PR #114 środowisko musi dopuszczać `main` i wymagać niezależnego recenzenta. Wznowienie wymaga autoryzowanego dostępu odczytowego do tych ustawień.
+2. Zweryfikuj archiwum rollbacku według jego pliku `.sha256` i jego dostępność w środowisku wdrożeniowym. Użyj zatwierdzonej kopii lub uwierzytelnionego pobrania z GitHuba.
+3. Po kontroli scalenia i środowiska uruchom próbę na izolowanej kopii rzeczywistej bazy. Zapisz link do wyniku PASS dla zatwierdzonego SHA. Wynik CI na danych syntetycznych jest już potwierdzony.
+4. Po zaliczeniu bramek wykonaj etapowy cutover i testy produkcyjne według procedury P1. Ostatnia próba z Codexa zatrzymała się przed zmianami produkcyjnymi, ponieważ Railway CLI zwrócił `Unauthorized`, a proxy odrzuciło połączenie z API. Wznowienie wymaga autoryzowanej sesji Railway i łączności z `backboard.railway.app`.

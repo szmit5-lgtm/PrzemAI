@@ -1,5 +1,6 @@
 # PrzemAI P1 — próba wydania
 
+[Stan wdrożenia P1 i otwarte bramki](p1-release-status.md)
 Kandydat `release/przemai-p1-candidate` zawiera produkcyjny hotfix webhooka z `198d58c5b96c3cde83424280443ed62d9be7cb0f` oraz publiczne strony Meta z `e85e10b`. Procedura P0 nadal obowiązuje w zakresie limitów, kopii, harmonogramów i identyfikacji usług. Zobacz [procedurę P0](railway-p0-release.md).
 
 1. Zapisz SHA, identyfikatory wdrożeń API, workera i WWW oraz potwierdzony identyfikator klastra PostgreSQL. Sprawdź istniejącą konfigurację webhooka i numer bez kopiowania sekretów. W środowisku usługi z zaufanym połączeniem do bazy uruchom `node scripts/preflightP1.js before`. Podaj `EXPECTED_DATABASE_NAME` i `EXPECTED_WHATSAPP_PHONE_NUMBER_ID` jako oczekiwane wartości wyłącznie dla procesu kontrolnego. Samo dopasowanie nazwy bazy wymaga uzupełnienia o porównanie identyfikatora rzeczywistego klastra Railway. Skrypt wykrywa rozbieżne sumy kontrolne, niedokończone migracje i luki w kolejności.
