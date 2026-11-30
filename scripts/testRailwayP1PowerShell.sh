@@ -60,7 +60,9 @@ case "$1" in
         exit "$PRZEMAI_FIXTURE_PROD_SSH_STATUS"
       fi
       [[ "${13}" == *"/var/run/postgresql"* && "${16}" == railway ]]
-      if [[ "${17}" == *ssl_ca_file* ]]; then
+      if [[ "${17}" == *'_prisma_migrations'* ]]; then
+        echo '{"cluster":"7673220878021664822","rows":[{"name":"20261113225000_whatsapp_messages","checksum":"fixtureNeverPrint","finished":true}]}'
+      elif [[ "${17}" == *ssl_ca_file* ]]; then
         echo "7673220878021664822|$PRZEMAI_FIXTURE_MAJOR|$PRZEMAI_FIXTURE_APPROVED_CA"
       elif [[ "${17}" == 'SELECT system_identifier::text FROM pg_control_system() WHERE '* ]]; then
         echo 7673220878021664822
@@ -228,6 +230,9 @@ if [[ "$PRZEMAI_FIXTURE_MAJOR" == 18 ]]; then
   grep -q PG_CA_APPROVED_FINGERPRINT_MISMATCH "$sandbox/ca-denied"
   pwsh "${diagnostic[@]}" "${ssh_args[@]}" -ProductionSshSocketDiagnostic > "$sandbox/socket-pass"
   grep -q '"transport":"railway-ssh-unix-socket"' "$sandbox/socket-pass"
+  pwsh "${diagnostic[@]}" "${ssh_args[@]}" -DiagnoseMigrationLedger -Candidate fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3 > "$sandbox/ledger-result"
+  grep -q '"migration":"20261113225000_whatsapp_messages"' "$sandbox/ledger-result"
+  ! grep -q fixtureNeverPrint "$sandbox/ledger-result"
   for scenario in '72:PRODUCTION_SSH_SOCKET_NOT_FOUND' '73:PRODUCTION_SSH_POSTGRES_CONNECTION_FAILED' '74:PRODUCTION_SSH_POSTGRES_QUERY_FAILED' '255:PRODUCTION_SSH_TRANSPORT_FAILED'; do
     if PRZEMAI_FIXTURE_PROD_SSH_STATUS="${scenario%%:*}" pwsh "${diagnostic[@]}" "${ssh_args[@]}" -ProductionSshSocketDiagnostic > "$sandbox/socket-denied" 2>&1; then
       exit 1
