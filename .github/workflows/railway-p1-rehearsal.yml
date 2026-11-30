@@ -2,14 +2,12 @@ name: Railway P1 production-copy rehearsal
 
 on:
   workflow_dispatch:
-    inputs:
-      candidate:
-        description: Full SHA already approved for rehearsal
-        required: true
-        default: 'fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3'
 
 permissions:
   contents: read
+
+env:
+  P1_CANDIDATE: fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3
 
 concurrency:
   group: railway-p1-production-copy
@@ -24,18 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          fetch-depth: 0
+          ref: ${{ env.P1_CANDIDATE }}
+          fetch-depth: 1
           persist-credentials: false
       - name: Verify candidate and prepare tools
         shell: bash
-        env:
-          CANDIDATE: ${{ inputs.candidate }}
         run: |
           set -euo pipefail
-          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
-          git cat-file -e "$CANDIDATE^{commit}"
-          git checkout --detach "$CANDIDATE"
-          git merge-base --is-ancestor 2eabd1abf537fb27fdbf9fbf83f0bbe4d4f23eaf "$CANDIDATE"
+          [[ "$(git rev-parse HEAD)" == "$P1_CANDIDATE" ]]
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends postgresql-client-16
           tools=$(mktemp -d "$RUNNER_TEMP/railway-p1-tools.XXXXXX")
@@ -49,7 +43,6 @@ jobs:
       - name: Rehearse with protected Railway access
         shell: pwsh
         env:
-          P1_CANDIDATE: ${{ inputs.candidate }}
           P1_RAILWAY_PRODUCTION_TOKEN: ${{ secrets.P1_RAILWAY_PRODUCTION_TOKEN }}
           P1_RAILWAY_STAGING_TOKEN: ${{ secrets.P1_RAILWAY_STAGING_TOKEN }}
           P1_PRODUCTION_READONLY_URL: ${{ secrets.P1_PRODUCTION_READONLY_URL }}
