@@ -353,7 +353,7 @@ function Copy-Database([hashtable]$Connection) {
                 [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
             $script:backupCreated = $true
             try {
-                $source.StandardOutput.BaseStream.CopyToAsync($archive).WaitAsync($timeout).GetAwaiter().GetResult()
+                [void]$source.StandardOutput.BaseStream.CopyToAsync($archive).WaitAsync($timeout).GetAwaiter().GetResult()
                 if (!$source.WaitForExit(10000) -or $source.ExitCode -ne 0 -or $archive.Length -eq 0) {
                     throw [P1PreflightException]::new('BACKUP_EXPORT_FAILED')
                 }
@@ -361,12 +361,12 @@ function Copy-Database([hashtable]$Connection) {
                 $archive.Position = 0
                 $script:backupHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($archive)).ToLowerInvariant()
                 $archive.Position = 0
-                $archive.CopyToAsync($target.StandardInput.BaseStream).WaitAsync($timeout).GetAwaiter().GetResult()
+                [void]$archive.CopyToAsync($target.StandardInput.BaseStream).WaitAsync($timeout).GetAwaiter().GetResult()
             } finally {
                 $archive.Dispose()
             }
         } else {
-            $source.StandardOutput.BaseStream.CopyToAsync($target.StandardInput.BaseStream).WaitAsync($timeout).GetAwaiter().GetResult()
+            [void]$source.StandardOutput.BaseStream.CopyToAsync($target.StandardInput.BaseStream).WaitAsync($timeout).GetAwaiter().GetResult()
         }
         $target.StandardInput.Close()
         if (!$source.WaitForExit(10000) -or !$target.WaitForExit($TimeoutSeconds * 1000) -or
