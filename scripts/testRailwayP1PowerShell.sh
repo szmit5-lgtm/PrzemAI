@@ -48,7 +48,13 @@ case "$1" in
     esac ;;
   ssh)
     if [[ "$7" == ProdPg ]]; then
-      [[ "$5" == production && "${14}" == p1-production-probe ]]
+      [[ "$5" == production ]]
+      if [[ "${14}" == p1-production-dump ]]; then
+        [[ "${17}" == 7673220878021664822 && "${18}" == "$PRZEMAI_FIXTURE_MAJOR" ]]
+        fixture_id=$(docker exec "$PRZEMAI_FIXTURE_CONTAINER" psql -X -qAt -U postgres -d railway -c 'SELECT system_identifier::text FROM pg_control_system()')
+        exec docker exec "$PRZEMAI_FIXTURE_CONTAINER" sh -c "${13}" p1-production-dump "${15}" "${16}" "$fixture_id" "${18}"
+      fi
+      [[ "${14}" == p1-production-probe ]]
       if [[ -n ${PRZEMAI_FIXTURE_PROD_SSH_STATUS:-} ]]; then
         echo fixtureNeverPrint >&2
         exit "$PRZEMAI_FIXTURE_PROD_SSH_STATUS"
@@ -56,6 +62,12 @@ case "$1" in
       [[ "${13}" == *"/var/run/postgresql"* && "${16}" == railway ]]
       if [[ "${17}" == *ssl_ca_file* ]]; then
         echo "7673220878021664822|$PRZEMAI_FIXTURE_MAJOR|$PRZEMAI_FIXTURE_APPROVED_CA"
+      elif [[ "${17}" == 'SELECT system_identifier::text FROM pg_control_system() WHERE '* ]]; then
+        echo 7673220878021664822
+      elif [[ "${17}" == 'SELECT count(*) FROM "Organization"'* ]]; then
+        exec docker exec "$PRZEMAI_FIXTURE_CONTAINER" psql -X -qAt -U postgres -d railway -c "${17}"
+      elif [[ "${17}" == "SELECT current_setting('server_version_num')::int / 10000" ]]; then
+        echo "$PRZEMAI_FIXTURE_MAJOR"
       else
         echo "7673220878021664822|$PRZEMAI_FIXTURE_MAJOR"
       fi
@@ -251,7 +263,11 @@ while read -r file; do
 done < "$sandbox/migrations"
 sql -c "INSERT INTO \"Organization\" (id, name, slug, \"updatedAt\") VALUES ('dekonica-test', 'Dekonica', 'dekonica-test', now());"
 source_count=$(sql -c 'SELECT count(*) FROM "_prisma_migrations"')
-pwsh "${arguments[@]}" -Cloud -ReceiptPath "$sandbox/receipt.json" > "$sandbox/output" 2>&1 || {
+source_mode=(-Cloud)
+if [[ "$PRZEMAI_FIXTURE_MAJOR" == 18 ]]; then
+  source_mode=(-ProductionSshSource -ProductionSshIdentityFile "$sandbox/registered-ssh-key")
+fi
+pwsh "${arguments[@]}" "${source_mode[@]}" -ReceiptPath "$sandbox/receipt.json" > "$sandbox/output" 2>&1 || {
   cat "$sandbox/output" >&2
   exit 1
 }
@@ -261,6 +277,7 @@ const assert = require("node:assert/strict");
 const result = JSON.parse(require("node:fs").readFileSync(process.argv[2], "utf8"));
 assert.equal(result.result, "PASS");
 assert.equal(result.productionChanged, false);
+assert.equal(result.coreRowCountsPreserved, true);
 assert.notEqual(result.restoreCluster, result.productionCluster);
 assert.notEqual(result.restoreCluster, result.stagingCluster);
 assert.ok(result.pendingBefore.length);

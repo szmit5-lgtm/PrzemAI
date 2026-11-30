@@ -24,7 +24,8 @@ param(
     [ValidateRange(60, 14400)][int]$TimeoutSeconds = 1800,
     [string]$RailwayCli = 'railway',
     [Parameter(Mandatory, ParameterSetName = "Diagnostic")][switch]$DiagnoseProductionConnection,
-    [Parameter(ParameterSetName = "Diagnostic")][string]$ProductionSshIdentityFile,
+    [string]$ProductionSshIdentityFile,
+    [Parameter(ParameterSetName = "Rehearsal")][switch]$ProductionSshSource,
     [Parameter(ParameterSetName = "Diagnostic")][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ApprovedCaSha256,
     [Parameter(ParameterSetName = "Diagnostic")][switch]$ProductionSshSocketDiagnostic,
     [switch]$Cloud,
@@ -185,6 +186,14 @@ function Get-PgConnection([string]$Url, [string]$ExpectedName) {
     }
 }
 
+function Get-ProductionSshArguments([string]$RemoteScript, [string]$Mode, [uri]$PrivateUrl, [string[]]$Extra) {
+    return @('ssh', '--project', $ProductionDatabaseProjectId,
+        '--environment', $ProductionDatabaseEnvironment, '--service', $ProductionDatabaseService,
+        '--identity-file', (Resolve-Path -LiteralPath $ProductionSshIdentityFile).ProviderPath,
+        '--', 'sh', '-c', ($RemoteScript.Replace("`r`n", "`n")), $Mode,
+        [string]$PrivateUrl.Port, $ExpectedDatabaseName) + $Extra
+}
+
 function Read-ProductionSsh([uri]$PrivateUrl, [string]$Sql) {
     if ($Cloud -or !$ProductionSshIdentityFile -or !(Test-Path -LiteralPath $ProductionSshIdentityFile -PathType Leaf)) {
         throw [P1PreflightException]::new('PRODUCTION_EXISTING_SSH_IDENTITY_REQUIRED')
@@ -215,11 +224,8 @@ case "$status" in
 esac
 '@
     try {
-        return Invoke-Tool $railway @('ssh', '--project', $ProductionDatabaseProjectId,
-            '--environment', $ProductionDatabaseEnvironment, '--service', $ProductionDatabaseService,
-            '--identity-file', (Resolve-Path -LiteralPath $ProductionSshIdentityFile).ProviderPath,
-            '--', 'sh', '-c', ($probe.Replace("`r`n", "`n")), 'p1-production-probe',
-            [string]$PrivateUrl.Port, $ExpectedDatabaseName, ($Sql.Replace("`r`n", "`n"))) -CommandTimeoutSeconds 45
+        $argsList = Get-ProductionSshArguments $probe 'p1-production-probe' $PrivateUrl @(($Sql.Replace("`r`n", "`n")))
+        return Invoke-Tool $railway $argsList -CommandTimeoutSeconds 45
     } catch {
         $reason = 'PRODUCTION_PRIVATE_SSH_PROBE_FAILED'
         if ($_.Exception -is [P1PreflightException]) {
@@ -259,6 +265,33 @@ function Read-Pg([hashtable]$Connection, [string]$Sql) {
     return Invoke-Tool $psql @('-X', '-w', '-At', '-v', 'ON_ERROR_STOP=1', '-c', $Sql) $Connection -ClassifyPgFailure
 }
 
+function Read-RehearsalSource([string]$Sql) {
+    if ($ProductionSshSource) { return Read-ProductionSsh $sourcePrivate $Sql }
+    return Read-Pg $sourceConnection $Sql
+}
+
+function Start-ProductionSshDump([uri]$PrivateUrl) {
+    $dump = @'
+set -eu
+export PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=900000'
+export PGPASSWORD="${POSTGRES_PASSWORD:-}"
+export PGUSER="${POSTGRES_USER:-postgres}"
+export PGPORT="$1" PGDATABASE="$2"
+unset PGHOST
+for dir in /var/run/postgresql /tmp; do
+    if [ -S "$dir/.s.PGSQL.$PGPORT" ]; then export PGHOST="$dir"; break; fi
+done
+case "${PGHOST:-}" in /var/run/postgresql|/tmp) ;; *) exit 72 ;; esac
+identity=$(psql -X -w -qAt -v ON_ERROR_STOP=1 -c "SELECT system_identifier::text || '|' || (current_setting('server_version_num')::int / 10000)::text FROM pg_control_system() WHERE inet_server_addr() IS NULL AND current_setting('transaction_read_only') = 'on'")
+[ "$identity" = "$3|$4" ] || exit 76
+case "$(pg_dump --version)" in "pg_dump (PostgreSQL) $4."*) ;; *) exit 77 ;; esac
+exec pg_dump -w --format=custom --no-owner --no-privileges --lock-wait-timeout=5000
+'@
+    $argsList = Get-ProductionSshArguments $dump 'p1-production-dump' $PrivateUrl @($production, [string]$PostgresMajor)
+    # Redirected stdout makes Railway use non-TTY SSH. Never decode the archive as text.
+    return Start-Tool $railway $argsList
+}
+
 function Copy-Database([hashtable]$Connection) {
     $target = Start-Tool $docker @('exec', '-i', $container, 'pg_restore', '--exit-on-error',
         '--no-owner', '--no-privileges', '--single-transaction', '-U', 'postgres', '-d', $database) -InputStream
@@ -266,8 +299,11 @@ function Copy-Database([hashtable]$Connection) {
     try {
         $targetOutput = $target.StandardOutput.ReadToEndAsync()
         $targetError = $target.StandardError.ReadToEndAsync()
-        $source = Start-Tool $pgDump @('-w', '--format=custom', '--no-owner', '--no-privileges',
-            '--lock-wait-timeout=5000') $Connection
+        $source = if ($ProductionSshSource) {
+            Start-ProductionSshDump $sourcePrivate
+        } else {
+            Start-Tool $pgDump @('-w', '--format=custom', '--no-owner', '--no-privileges', '--lock-wait-timeout=5000') $Connection
+        }
         $sourceError = $source.StandardError.ReadToEndAsync()
         $stream = $source.StandardOutput.BaseStream.CopyToAsync($target.StandardInput.BaseStream)
         [void]$stream.WaitAsync([TimeSpan]::FromSeconds($TimeoutSeconds)).GetAwaiter().GetResult()
@@ -436,7 +472,9 @@ WHERE current_setting('transaction_read_only') = 'on'
         Remove-Variable stageWorker
     }
     Remove-Variable worker, stageApi, pgToken, stagePgToken
-    $sourceConnection = Get-PgConnection $pg['DATABASE_PUBLIC_URL'] $ExpectedDatabaseName
+    $sourcePrivate = [uri]$pg['DATABASE_URL']
+    if ($ProductionSshSource -and $Cloud) { throw [P1PreflightException]::new('PRODUCTION_SSH_SOURCE_REQUIRES_OPERATOR_SESSION') }
+    $sourceConnection = if (!$ProductionSshSource) { Get-PgConnection $pg['DATABASE_PUBLIC_URL'] $ExpectedDatabaseName } else { $null }
     $stageConnection = if ($stagePublic) { Get-PgConnection $stagePublic $stageName } else { $null }
     if ($Cloud) {
         foreach ($pair in @(
@@ -456,7 +494,10 @@ WHERE current_setting('transaction_read_only') = 'on'
     Remove-Variable api, pg, stagePg
     $phase = 'source-identities'
     $identityQuery = 'SELECT system_identifier::text FROM pg_control_system()'
-    if ((Read-Pg $sourceConnection $identityQuery) -cne $production) { throw [P1PreflightException]::new('SOURCE_CLUSTER_MISMATCH') }
+    $sourceIdentityQuery = if ($ProductionSshSource) {
+        "$identityQuery WHERE inet_server_addr() IS NULL AND current_setting('transaction_read_only') = 'on'"
+    } else { $identityQuery }
+    if ((Read-RehearsalSource $sourceIdentityQuery) -cne $production) { throw [P1PreflightException]::new('SOURCE_CLUSTER_MISMATCH') }
     $phase = 'staging-identity'
     $stagingIdentity = if ($stageConnection) {
         Read-Pg $stageConnection $identityQuery
@@ -485,8 +526,8 @@ SELECT
     }
     Remove-Variable stageConnection
     $orgQuery = "SELECT count(*) FROM `"Organization`" WHERE id = '$org' AND status = 'ACTIVE' AND (name ~* '^dekonica($|[^[:alnum:]_])' OR `"displayName`" ~* '^dekonica($|[^[:alnum:]_])')"
-    if ((Read-Pg $sourceConnection $orgQuery) -cne '1') { throw [P1PreflightException]::new('DEKONICA_BINDING_MISMATCH') }
-    if ((Read-Pg $sourceConnection "SELECT current_setting('server_version_num')::int / 10000") -ne [string]$PostgresMajor) {
+    if ((Read-RehearsalSource $orgQuery) -cne '1') { throw [P1PreflightException]::new('DEKONICA_BINDING_MISMATCH') }
+    if ((Read-RehearsalSource "SELECT current_setting('server_version_num')::int / 10000") -ne [string]$PostgresMajor) {
         throw [P1PreflightException]::new('POSTGRES_MAJOR_VERSION_MISMATCH')
     }
 
@@ -541,12 +582,16 @@ USER node
     $null = Invoke-Tool $docker @('exec', $container, 'createdb', '-U', 'postgres', $database)
     $phase = 'copy-production'
     Copy-Database $sourceConnection
-    if ((Read-Pg $sourceConnection $identityQuery) -cne $production) { throw [P1PreflightException]::new('SOURCE_CLUSTER_CHANGED') }
+    if ((Read-RehearsalSource $sourceIdentityQuery) -cne $production) { throw [P1PreflightException]::new('SOURCE_CLUSTER_CHANGED') }
     Remove-Variable sourceConnection
 
     $phase = 'restore-before'
     $before = Invoke-Isolated @('node', 'scripts/checkP1Isolation.js', 'restore-before') | ConvertFrom-Json
     if (!$before.isolated -or $before.phase -ne 'restore-before') { throw [P1PreflightException]::new('RESTORE_BEFORE_INVALID') }
+    $integritySql = 'SELECT (SELECT count(*) FROM "User"), (SELECT count(*) FROM "Organization"), (SELECT count(*) FROM "OrganizationMembership"), (SELECT count(*) FROM "FinancialDocument")'
+    $integrityArgs = @('exec', $container, 'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1',
+        '-U', 'postgres', '-d', $database, '-c', $integritySql)
+    $rowCounts = Invoke-Tool $docker $integrityArgs
     $phase = 'migrate-isolated-copy'
     $null = Invoke-Isolated @('./node_modules/.bin/prisma', 'migrate', 'deploy')
     $phase = 'restore-after'
@@ -556,6 +601,10 @@ USER node
         '-U', 'postgres', '-d', $database, '-c', $orgQuery)
     if ($binding -cne '1') { throw [P1PreflightException]::new('RESTORED_DEKONICA_BINDING_MISMATCH') }
 
+    if ((Invoke-Tool $docker $integrityArgs) -cne $rowCounts) {
+        throw [P1PreflightException]::new('RESTORED_CORE_ROW_COUNTS_CHANGED')
+    }
+
     $phase = 'discard-isolated-copy'
     $null = Invoke-Tool $docker @('rm', '-f', '-v', $container)
     $started = $false
@@ -564,6 +613,7 @@ USER node
         result = 'PASS'; candidate = $Candidate; completedAtUtc = [DateTime]::UtcNow.ToString('o')
         productionCluster = $production; stagingCluster = $staging; restoreCluster = $restore
         pendingBefore = @($before.pending); queuesBefore = $before.queues; queuesAfter = $after.queues
+        coreRowCountsPreserved = $true
         productionChanged = $false
     } | ConvertTo-Json -Depth 8
     if ($ReceiptPath) { New-Item -ItemType File -Path $ReceiptPath -Value $receipt | Out-Null }
