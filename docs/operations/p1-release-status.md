@@ -15,6 +15,8 @@ Ostatnia weryfikacja odnośników Git, 30 listopada 2026. [Procedura wydania](ra
 
 ## Stan zgłoszony przez właściciela
 
+- Właściciel potwierdził źródło produkcyjne `respectful-light / Postgres`, dostęp do pięciu usług w swoim środowisku oraz brak `DATABASE_PUBLIC_URL` w `Postgres-Vycl`. W lokalnej próbie kod `85bd928` zatrzymał się na odczycie brakującej zmiennej. Zmiana obsługuje to przez prywatny odczyt identyfikatora po SSH. Rzeczywisty przebieg po poprawce nadal wymaga wyniku PASS. [Polecenie uruchomienia](railway-p1-candidate.md#staging-bez-publicznego-endpointu)
+
 - Ostatnio zgłoszone SHA produkcyjnego backendu to `198d58c5b96c3cde83424280443ed62d9be7cb0f`. Bieżący SHA produkcji wymaga sprawdzenia w Railway.
 - Właściciel zgłosił wcześniejsze pobranie obrazu rollbacku. Lokalizacja zatwierdzonej kopii i jej suma są do potwierdzenia.
 

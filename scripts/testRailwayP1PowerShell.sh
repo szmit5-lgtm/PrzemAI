@@ -38,10 +38,27 @@ case "$1" in
       PrzemAI) echo '{"DATABASE_URL":"postgresql://postgres:x@prod.railway.internal:5432/railway","WHATSAPP_APP_SECRET":"fixtureNeverPrint","WHATSAPP_VERIFY_TOKEN":"fixtureNeverPrint","WHATSAPP_ORGANIZATION_ID":"dekonica-test","WHATSAPP_PHONE_NUMBER_ID":"123456"}' ;;
       ProdWorker) echo '{"DATABASE_URL":"postgresql://postgres:x@prod.railway.internal:5432/railway"}' ;;
       ProdPg) echo '{"DATABASE_URL":"postgresql://postgres:x@prod.railway.internal:5432/railway","DATABASE_PUBLIC_URL":"postgresql://postgres:fixtureNeverPrint@synthetic-prod.invalid:5432/railway"}' ;;
-      StagePg) echo '{"DATABASE_URL":"postgresql://postgres:x@stage.railway.internal:5432/staging","DATABASE_PUBLIC_URL":"postgresql://postgres:fixtureNeverPrint@synthetic-stage.invalid:5432/staging"}' ;;
+      StagePg) if [[ -n ${PRZEMAI_FIXTURE_PRIVATE_STAGING:-} ]]; then
+        echo '{"DATABASE_URL":"postgresql://postgres:fixtureNeverPrint@stage.railway.internal:5432/staging"}'
+        exit
+      fi
+      echo '{"DATABASE_URL":"postgresql://postgres:x@stage.railway.internal:5432/staging","DATABASE_PUBLIC_URL":"postgresql://postgres:fixtureNeverPrint@synthetic-stage.invalid:5432/staging"}' ;;
       StageApi|StageWorker) echo '{"DATABASE_URL":"postgresql://postgres:x@stage.railway.internal:5432/staging"}' ;;
       *) exit 3 ;;
     esac ;;
+  ssh)
+    [[ "$3" == 8b898b94-7bca-4a34-af28-8f114d776825 && "$5" == staging && "$7" == StagePg ]]
+    [[ "$8" == --identity-file && -f "$9" && "${10}" == -- ]]
+    [[ -z ${RAILWAY_TOKEN:-} && -z ${P1_PRODUCTION_READONLY_URL:-} ]]
+    if [[ -n ${RAILWAY_API_TOKEN:-} ]]; then [[ "$RAILWAY_API_TOKEN" == test-staging-ssh ]]; fi
+    [[ "${11}" == sh && "${12}" == -c && "${15}" == 5432 && "${16}" == staging ]]
+    [[ "${13}" == *"/var/run/postgresql"* && "${13}" == *"inet_server_addr() IS NULL"* && "${13}" == *"default_transaction_read_only=on"* ]]
+    if [[ -n ${PRZEMAI_FIXTURE_SSH_FAIL:-} ]]; then
+      echo fixtureNeverPrint >&2
+      exit 255
+    fi
+    echo "${PRZEMAI_FIXTURE_STAGE_ID:-7708100274115854395}"
+    ;;
   *) exit 2 ;;
 esac
 MOCK
@@ -108,6 +125,26 @@ fi
 grep -q CLOUD_DATABASE_ROLE_TOO_PRIVILEGED "$sandbox/cloud-denied"
 ! grep -q fixtureNeverPrint "$sandbox/cloud-denied"
 echo 'Cloud credentials scoped to their child processes and privileged PostgreSQL role rejected'
+if [[ "${PRZEMAI_FIXTURE_MAJOR}" == 18 ]]; then
+  export PRZEMAI_FIXTURE_PRIVATE_STAGING=1 P1_RAILWAY_STAGING_SSH_API_TOKEN=test-staging-ssh
+  unset P1_STAGING_READONLY_URL
+  touch "$sandbox/registered-ssh-key"
+  arguments+=(-StagingSshIdentityFile "$sandbox/registered-ssh-key")
+  if PRZEMAI_FIXTURE_STAGE_ID=7673220878021664822 pwsh "${arguments[@]}" -Cloud > "$sandbox/private-denied" 2>&1; then
+    echo 'Unexpected success with staging reporting the production identifier' >&2
+    exit 1
+  fi
+  grep -Eq 'P1_PREFLIGHT_BLOCKED \[staging-identity\] line=[0-9]+' "$sandbox/private-denied"
+  grep -q 'type=P1PreflightException' "$sandbox/private-denied"
+  grep -q STAGING_CLUSTER_MISMATCH "$sandbox/private-denied"
+  if PRZEMAI_FIXTURE_SSH_FAIL=1 pwsh "${arguments[@]}" -Cloud > "$sandbox/ssh-denied" 2>&1; then
+    echo 'Unexpected success after private staging SSH failure' >&2
+    exit 1
+  fi
+  grep -q STAGING_PRIVATE_SSH_PROBE_FAILED "$sandbox/ssh-denied"
+  ! grep -q fixtureNeverPrint "$sandbox/private-denied" "$sandbox/ssh-denied"
+  echo 'Private staging uses the scoped SSH socket, rejects the production cluster and redacts SSH diagnostics'
+fi
 if [[ ${1:-} == --guards-only ]]; then exit; fi
 
 docker run -d --name "$PRZEMAI_FIXTURE_CONTAINER" --network none   -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=railway "$fixture_image" >/dev/null

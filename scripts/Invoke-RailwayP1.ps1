@@ -11,6 +11,7 @@ param(
     [Parameter(Mandatory)][string]$ProductionWorkerService,
     [Parameter(Mandatory)][string]$StagingApiService,
     [string]$StagingWorkerService,
+    [string]$StagingSshIdentityFile,
     [ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$ProductionDatabaseProjectId = '8b898b94-7bca-4a34-af28-8f114d776825',
     [string]$ProductionDatabaseEnvironment = 'production',
     [ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$StagingDatabaseProjectId = '8b898b94-7bca-4a34-af28-8f114d776825',
@@ -25,6 +26,10 @@ param(
     [switch]$Cloud,
     [string]$ReceiptPath
 )
+
+class P1PreflightException : System.Exception {
+    P1PreflightException([string]$reason) : base($reason) {}
+}
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -54,7 +59,7 @@ function Start-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{
     if ($InputStream) { $info.StandardInputEncoding = [Text.UTF8Encoding]::new($false) }
     foreach ($part in $Arguments) { $info.ArgumentList.Add($part) }
     foreach ($key in @($info.Environment.Keys)) {
-        if ($key -match '^PG[A-Z_]+$|^RAILWAY_(API_)?TOKEN$|^P1_(RAILWAY_.*_TOKEN|.*_READONLY_URL)$') {
+        if ($key -match '^PG[A-Z_]+$|^RAILWAY_(API_)?TOKEN$|^P1_(RAILWAY_.*_TOKEN|.*_READONLY_URL|STAGING_SSH_PRIVATE_KEY)$') {
             [void]$info.Environment.Remove($key)
         }
     }
@@ -62,13 +67,13 @@ function Start-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{
     return [Diagnostics.Process]::Start($info)
 }
 
-function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}) {
+function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}, [int]$CommandTimeoutSeconds = $TimeoutSeconds) {
     $proc = Start-Tool $Command $Arguments $Environment
     try {
         $out = $proc.StandardOutput.ReadToEndAsync()
         $err = $proc.StandardError.ReadToEndAsync()
-        if (!$proc.WaitForExit($TimeoutSeconds * 1000)) { throw 'PROCESS_TIMEOUT' }
-        if ($proc.ExitCode -ne 0) { throw "COMMAND_FAILED_$($proc.ExitCode)" }
+        if (!$proc.WaitForExit($CommandTimeoutSeconds * 1000)) { throw [P1PreflightException]::new('PROCESS_TIMEOUT') }
+        if ($proc.ExitCode -ne 0) { throw [P1PreflightException]::new("COMMAND_FAILED_$($proc.ExitCode)") }
         return $out.GetAwaiter().GetResult().Trim()
     } finally {
         if (!$proc.HasExited) { $proc.Kill($true) }
@@ -79,28 +84,65 @@ function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @
 function Get-RailwayVariables($ProjectId, $EnvironmentName, $Service, $Token) {
     $auth = @{}
     if ($Cloud) {
-        if (!$Token) { throw 'CLOUD_SCOPED_ACCESS_REQUIRED' }
+        if (!$Token) { throw [P1PreflightException]::new('CLOUD_SCOPED_ACCESS_REQUIRED') }
         $auth.RAILWAY_TOKEN = $Token
     }
     $json = Invoke-Tool $railway @('variables', '--json', '--environment', $EnvironmentName, '--service', $Service, '--project', $ProjectId) $auth
     return $json | ConvertFrom-Json -AsHashtable
 }
 
+function Read-PrivateStagingIdentity([uri]$PrivateUrl, [string]$DatabaseName) {
+    if (!$StagingSshIdentityFile -or !(Test-Path -LiteralPath $StagingSshIdentityFile -PathType Leaf)) {
+        throw [P1PreflightException]::new('STAGING_EXISTING_SSH_IDENTITY_REQUIRED')
+    }
+    if ($PrivateUrl.Scheme -notin @('postgres', 'postgresql') -or
+        !$PrivateUrl.Host.EndsWith('.railway.internal') -or $PrivateUrl.Port -lt 1 -or
+        $DatabaseName -cnotmatch '^[a-zA-Z0-9_.-]{1,63}$') {
+        throw [P1PreflightException]::new('INVALID_STAGING_PRIVATE_ENDPOINT')
+    }
+    if ($StagingDatabaseProjectId -ieq $ProductionDatabaseProjectId -and
+        $StagingDatabaseEnvironment -ieq $ProductionDatabaseEnvironment -and
+        $StagingDatabaseService -ieq $ProductionDatabaseService) { throw [P1PreflightException]::new('STAGING_TARGET_EQUALS_PRODUCTION') }
+
+    $auth = @{}
+    if ($Cloud) {
+        if (!$env:P1_RAILWAY_STAGING_SSH_API_TOKEN) { throw [P1PreflightException]::new('STAGING_EXISTING_SSH_API_ACCESS_REQUIRED') }
+        $auth.RAILWAY_API_TOKEN = $env:P1_RAILWAY_STAGING_SSH_API_TOKEN
+    }
+
+    # OpenSSH protects transport to the staging service. The database connection
+    # stays on the service's local Unix socket and must report no TCP server address.
+    $probe = @'
+set -eu
+export PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5000'
+export PGPASSWORD="${POSTGRES_PASSWORD:-}"
+exec psql -X -w -qAt -v ON_ERROR_STOP=1 -h /var/run/postgresql -p "$1" -U "${POSTGRES_USER:-postgres}" -d "$2" -c "SELECT system_identifier::text FROM pg_control_system() WHERE inet_server_addr() IS NULL AND current_setting('transaction_read_only') = 'on'"
+'@
+    try {
+        return Invoke-Tool $railway @('ssh', '--project', $StagingDatabaseProjectId,
+            '--environment', $StagingDatabaseEnvironment, '--service', $StagingDatabaseService,
+            '--identity-file', (Resolve-Path -LiteralPath $StagingSshIdentityFile).ProviderPath,
+            '--', 'sh', '-c', $probe, 'p1-staging-probe', [string]$PrivateUrl.Port, $DatabaseName) $auth -CommandTimeoutSeconds 45
+    } catch {
+        throw [P1PreflightException]::new('STAGING_PRIVATE_SSH_PROBE_FAILED')
+    }
+}
+
 function Confirm-DatabaseBinding($Variables, $Database, [string]$ExpectedName, [bool]$SameScope) {
     $appUrl = [uri]$Variables['DATABASE_URL']
-    if (!$appUrl -or !$appUrl.Host) { throw 'APPLICATION_DATABASE_BINDING_MISMATCH' }
+    if (!$appUrl -or !$appUrl.Host) { throw [P1PreflightException]::new('APPLICATION_DATABASE_BINDING_MISMATCH') }
     $target = if ($appUrl.Host.EndsWith('.railway.internal')) {
-        if (!$SameScope) { throw 'CROSS_SCOPE_PRIVATE_DATABASE_BINDING_UNVERIFIABLE' }
+        if (!$SameScope) { throw [P1PreflightException]::new('CROSS_SCOPE_PRIVATE_DATABASE_BINDING_UNVERIFIABLE') }
         [uri]$Database['DATABASE_URL']
     } else { [uri]$Database['DATABASE_PUBLIC_URL'] }
     if ($appUrl.Scheme -notin @('postgres', 'postgresql') -or !$target -or !$target.Host -or
         $appUrl.Host -cne $target.Host -or $appUrl.Port -ne $target.Port -or
         $appUrl.AbsolutePath -cne $target.AbsolutePath -or
         [uri]::UnescapeDataString($target.AbsolutePath.TrimStart('/')) -cne $ExpectedName) {
-        throw 'APPLICATION_DATABASE_BINDING_MISMATCH'
+        throw [P1PreflightException]::new('APPLICATION_DATABASE_BINDING_MISMATCH')
     }
     if ($Variables['REDIS_URL'] -or $Variables['QUEUE_URL'] -or $Variables['REDIS_PRIVATE_URL']) {
-        throw 'EXTERNAL_QUEUE_REQUIRES_ISOLATION_ATTESTATION'
+        throw [P1PreflightException]::new('EXTERNAL_QUEUE_REQUIRES_ISOLATION_ATTESTATION')
     }
 }
 
@@ -108,7 +150,7 @@ function Get-PgConnection([string]$Url, [string]$ExpectedName) {
     $uri = [uri]$Url
     if ($uri.Scheme -notin @('postgres', 'postgresql') -or !$uri.UserInfo.Contains(':') -or
         !$uri.Host -or $uri.Port -lt 1 -or [uri]::UnescapeDataString($uri.AbsolutePath.TrimStart('/')) -cne $ExpectedName) {
-        throw 'INVALID_DATABASE_URL'
+        throw [P1PreflightException]::new('INVALID_DATABASE_URL')
     }
     $credentials = $uri.UserInfo.Split(':', 2)
     return @{
@@ -138,7 +180,7 @@ function Copy-Database([hashtable]$Connection) {
         [void]$stream.WaitAsync([TimeSpan]::FromSeconds($TimeoutSeconds)).GetAwaiter().GetResult()
         $target.StandardInput.Close()
         if (!$source.WaitForExit(10000) -or !$target.WaitForExit($TimeoutSeconds * 1000) -or
-            $source.ExitCode -ne 0 -or $target.ExitCode -ne 0) { throw 'COPY_FAILED' }
+            $source.ExitCode -ne 0 -or $target.ExitCode -ne 0) { throw [P1PreflightException]::new('COPY_FAILED') }
     } finally {
         foreach ($proc in @($source, $target)) {
             if ($null -eq $proc) { continue }
@@ -163,32 +205,32 @@ try {
     $psql = (Get-Command psql -CommandType Application | Select-Object -First 1).Source
     $pgDump = (Get-Command pg_dump -CommandType Application | Select-Object -First 1).Source
     $railway = (Get-Command $RailwayCli -CommandType Application | Select-Object -First 1).Source
-    if ($PostgresImage -notmatch ('^postgres:' + $PostgresMajor + '-bookworm@sha256:[0-9a-f]{64}$')) { throw 'POSTGRES_IMAGE_MAJOR_MISMATCH' }
+    if ($PostgresImage -notmatch ('^postgres:' + $PostgresMajor + '-bookworm@sha256:[0-9a-f]{64}$')) { throw [P1PreflightException]::new('POSTGRES_IMAGE_MAJOR_MISMATCH') }
     if ((Invoke-Tool $pgDump @('--version')) -notmatch ('^pg_dump \(PostgreSQL\) ' + $PostgresMajor + '\.')) {
-        throw 'PG_DUMP_MAJOR_MISMATCH'
+        throw [P1PreflightException]::new('PG_DUMP_MAJOR_MISMATCH')
     }
-    if ([IO.Path]::GetExtension($railway) -in @('.cmd', '.bat')) { throw 'USE_STANDALONE_RAILWAY_EXE' }
-    if ($ReceiptPath -and (Test-Path -LiteralPath $ReceiptPath)) { throw 'RECEIPT_ALREADY_EXISTS' }
-    if ((Invoke-Tool $git @('rev-parse', '--verify', "$Candidate^{commit}")) -cne $Candidate) { throw 'CANDIDATE_NOT_FOUND' }
+    if ([IO.Path]::GetExtension($railway) -in @('.cmd', '.bat')) { throw [P1PreflightException]::new('USE_STANDALONE_RAILWAY_EXE') }
+    if ($ReceiptPath -and (Test-Path -LiteralPath $ReceiptPath)) { throw [P1PreflightException]::new('RECEIPT_ALREADY_EXISTS') }
+    if ((Invoke-Tool $git @('rev-parse', '--verify', "$Candidate^{commit}")) -cne $Candidate) { throw [P1PreflightException]::new('CANDIDATE_NOT_FOUND') }
     if ((Invoke-Tool $docker @('context', 'show')) -notin @('default', 'desktop-linux') -or $env:DOCKER_HOST -or $env:DOCKER_CONTEXT) {
-        throw 'LOCAL_DOCKER_REQUIRED'
+        throw [P1PreflightException]::new('LOCAL_DOCKER_REQUIRED')
     }
     $endpoint = Invoke-Tool $docker @('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
     if ($endpoint -notmatch '^(npipe:/{4}\./pipe/docker(?:_engine|DesktopLinuxEngine)|unix:///(var/run/docker\.sock|run/[^/]+/docker\.sock))$') {
-        throw 'LOCAL_DOCKER_ENDPOINT_REQUIRED'
+        throw [P1PreflightException]::new('LOCAL_DOCKER_ENDPOINT_REQUIRED')
     }
-    if ((Invoke-Tool $docker @('info', '--format', '{{.OSType}}')) -ne 'linux') { throw 'LINUX_CONTAINERS_REQUIRED' }
-    if ($StagingEnvironment -ieq 'production') { throw 'STAGING_ENVIRONMENT_EQUALS_PRODUCTION' }
+    if ((Invoke-Tool $docker @('info', '--format', '{{.OSType}}')) -ne 'linux') { throw [P1PreflightException]::new('LINUX_CONTAINERS_REQUIRED') }
+    if ($StagingEnvironment -ieq 'production') { throw [P1PreflightException]::new('STAGING_ENVIRONMENT_EQUALS_PRODUCTION') }
 
     $phase = 'railway-configuration'
     if ($Cloud) {
         if (!$env:P1_RAILWAY_PRODUCTION_TOKEN -or !$env:P1_RAILWAY_STAGING_TOKEN -or
             $env:P1_RAILWAY_PRODUCTION_TOKEN -ceq $env:P1_RAILWAY_STAGING_TOKEN -or
-            !$env:P1_PRODUCTION_READONLY_URL -or !$env:P1_STAGING_READONLY_URL) { throw 'CLOUD_SCOPED_ACCESS_REQUIRED' }
+            !$env:P1_PRODUCTION_READONLY_URL) { throw [P1PreflightException]::new('CLOUD_SCOPED_ACCESS_REQUIRED') }
     } else {
         $null = Invoke-Tool $railway @('whoami')
         $status = Invoke-Tool $railway @('status', '--json', '--project', $project, '--environment', 'production') | ConvertFrom-Json -AsHashtable
-        if ($status['id'] -cne $project) { throw 'WRONG_RAILWAY_PROJECT' }
+        if ($status['id'] -cne $project) { throw [P1PreflightException]::new('WRONG_RAILWAY_PROJECT') }
     }
     $sameProduction = $ProductionDatabaseProjectId -ieq $project -and $ProductionDatabaseEnvironment -ieq 'production'
     $sameStaging = $StagingDatabaseProjectId -ieq $project -and $StagingDatabaseEnvironment -ieq $StagingEnvironment
@@ -201,8 +243,12 @@ try {
         !$api.Contains('WHATSAPP_APP_SECRET') -or $api['WHATSAPP_APP_SECRET'] -ceq '' -or
         !$api.Contains('WHATSAPP_VERIFY_TOKEN') -or $api['WHATSAPP_VERIFY_TOKEN'] -ceq '' -or
         $api['WHATSAPP_ORGANIZATION_ID'] -cnotmatch '^[a-zA-Z0-9_-]{1,128}$' -or
-        $api['WHATSAPP_AUTO_REPLY_ENABLED'] -cnotin @($null, '', 'false')) { throw 'WHATSAPP_CONFIGURATION_MISMATCH' }
-    $stageName = [uri]::UnescapeDataString(([uri]$stagePg['DATABASE_PUBLIC_URL']).AbsolutePath.TrimStart('/'))
+        $api['WHATSAPP_AUTO_REPLY_ENABLED'] -cnotin @($null, '', 'false')) { throw [P1PreflightException]::new('WHATSAPP_CONFIGURATION_MISMATCH') }
+    $stagePublic = [string]$stagePg['DATABASE_PUBLIC_URL']
+    $stagePrivate = [uri]$stagePg['DATABASE_URL']
+    $stageUrl = if ($stagePublic) { [uri]$stagePublic } else { $stagePrivate }
+    if (!$stageUrl -or !$stageUrl.AbsolutePath) { throw [P1PreflightException]::new('STAGING_DATABASE_ENDPOINT_REQUIRED') }
+    $stageName = [uri]::UnescapeDataString($stageUrl.AbsolutePath.TrimStart('/'))
     Confirm-DatabaseBinding $api $pg $ExpectedDatabaseName $sameProduction
     $worker = Get-RailwayVariables $project production $ProductionWorkerService $env:P1_RAILWAY_PRODUCTION_TOKEN
     Confirm-DatabaseBinding $worker $pg $ExpectedDatabaseName $sameProduction
@@ -215,15 +261,16 @@ try {
     }
     Remove-Variable worker, stageApi, pgToken, stagePgToken
     $sourceConnection = Get-PgConnection $pg['DATABASE_PUBLIC_URL'] $ExpectedDatabaseName
-    $stageConnection = Get-PgConnection $stagePg['DATABASE_PUBLIC_URL'] $stageName
+    $stageConnection = if ($stagePublic) { Get-PgConnection $stagePublic $stageName } else { $null }
     if ($Cloud) {
         foreach ($pair in @(
-            @{ Endpoint = $sourceConnection; Url = $env:P1_PRODUCTION_READONLY_URL },
-            @{ Endpoint = $stageConnection; Url = $env:P1_STAGING_READONLY_URL }
+            @{ Endpoint = $sourceConnection; Url = $env:P1_PRODUCTION_READONLY_URL }
+            if ($stageConnection) { @{ Endpoint = $stageConnection; Url = $env:P1_STAGING_READONLY_URL } }
         )) {
+            if (!$pair.Url) { throw [P1PreflightException]::new('CLOUD_SCOPED_ACCESS_REQUIRED') }
             $credential = Get-PgConnection $pair.Url $pair.Endpoint.PGDATABASE
             if ($credential.PGHOST -cne $pair.Endpoint.PGHOST -or $credential.PGPORT -ne $pair.Endpoint.PGPORT -or
-                $credential.PGUSER -ceq $pair.Endpoint.PGUSER) { throw 'CLOUD_READONLY_BINDING_MISMATCH' }
+                $credential.PGUSER -ceq $pair.Endpoint.PGUSER) { throw [P1PreflightException]::new('CLOUD_READONLY_BINDING_MISMATCH') }
             $pair.Endpoint.PGUSER = $credential.PGUSER
             $pair.Endpoint.PGPASSWORD = $credential.PGPASSWORD
         }
@@ -233,8 +280,15 @@ try {
     Remove-Variable api, pg, stagePg
     $phase = 'source-identities'
     $identityQuery = 'SELECT system_identifier::text FROM pg_control_system()'
-    if ((Read-Pg $sourceConnection $identityQuery) -cne $production -or
-        (Read-Pg $stageConnection $identityQuery) -cne $staging) { throw 'SOURCE_CLUSTER_MISMATCH' }
+    if ((Read-Pg $sourceConnection $identityQuery) -cne $production) { throw [P1PreflightException]::new('SOURCE_CLUSTER_MISMATCH') }
+    $phase = 'staging-identity'
+    $stagingIdentity = if ($stageConnection) {
+        Read-Pg $stageConnection $identityQuery
+    } else {
+        Read-PrivateStagingIdentity $stagePrivate $stageName
+    }
+    if ($stagingIdentity -cne $staging -or $stagingIdentity -ceq $production) { throw [P1PreflightException]::new('STAGING_CLUSTER_MISMATCH') }
+    $phase = 'source-role-and-binding'
     if ($Cloud) {
         $roleCheck = @'
 SELECT
@@ -251,13 +305,13 @@ SELECT
   + CASE WHEN has_database_privilege(current_database(), 'CREATE') THEN 1 ELSE 0 END
 '@
         if ((Read-Pg $sourceConnection $roleCheck) -cne '0' -or
-            (Read-Pg $stageConnection $roleCheck) -cne '0') { throw 'CLOUD_DATABASE_ROLE_TOO_PRIVILEGED' }
+            ($stageConnection -and (Read-Pg $stageConnection $roleCheck) -cne '0')) { throw [P1PreflightException]::new('CLOUD_DATABASE_ROLE_TOO_PRIVILEGED') }
     }
     Remove-Variable stageConnection
     $orgQuery = "SELECT count(*) FROM `"Organization`" WHERE id = '$org' AND status = 'ACTIVE' AND (name ~* '^dekonica($|[^[:alnum:]_])' OR `"displayName`" ~* '^dekonica($|[^[:alnum:]_])')"
-    if ((Read-Pg $sourceConnection $orgQuery) -cne '1') { throw 'DEKONICA_BINDING_MISMATCH' }
+    if ((Read-Pg $sourceConnection $orgQuery) -cne '1') { throw [P1PreflightException]::new('DEKONICA_BINDING_MISMATCH') }
     if ((Read-Pg $sourceConnection "SELECT current_setting('server_version_num')::int / 10000") -ne [string]$PostgresMajor) {
-        throw 'POSTGRES_MAJOR_VERSION_MISMATCH'
+        throw [P1PreflightException]::new('POSTGRES_MAJOR_VERSION_MISMATCH')
     }
 
     $phase = 'prepare-isolated-runner'
@@ -287,11 +341,11 @@ USER node
     $null = Invoke-Tool $docker @('run', '-d', '--network', 'none', '--tmpfs',
         $restoreMount, '-e', "PGDATA=$restoreData", '-e', 'POSTGRES_HOST_AUTH_METHOD=trust', '--name', $container, $PostgresImage)
     if ((Invoke-Tool $docker @('inspect', '--format', '{{.HostConfig.NetworkMode}} {{json .HostConfig.PortBindings}}', $container)) -notmatch '^none (null|\{\})$') {
-        throw 'RESTORE_NETWORK_NOT_ISOLATED'
+        throw [P1PreflightException]::new('RESTORE_NETWORK_NOT_ISOLATED')
     }
     $mounts = Invoke-Tool $docker @('inspect', '--format', '{{json .HostConfig.Tmpfs}} {{json .Mounts}}', $container)
     if (!$mounts.StartsWith(('{"' + $restoreRoot + '":"rw"} ')) -or $mounts -match '"Type":"(bind|volume)"') {
-        throw 'RESTORE_STORAGE_NOT_TEMPORARY'
+        throw [P1PreflightException]::new('RESTORE_STORAGE_NOT_TEMPORARY')
     }
     $phase = 'restore-cluster'
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
@@ -304,27 +358,27 @@ USER node
             Start-Sleep -Seconds 1
         }
     }
-    if ($restore -cnotmatch '^[0-9]{15,22}$' -or $restore -in @($production, $staging)) { throw 'RESTORE_CLUSTER_MISMATCH' }
+    if ($restore -cnotmatch '^[0-9]{15,22}$' -or $restore -in @($production, $staging)) { throw [P1PreflightException]::new('RESTORE_CLUSTER_MISMATCH') }
     $restoreMajor = Invoke-Tool $docker @('exec', $container, 'psql', '-X', '-At', '-U', 'postgres',
         '-d', 'postgres', '-c', "SELECT current_setting('server_version_num')::int / 10000")
-    if ($restoreMajor -cne [string]$PostgresMajor) { throw 'RESTORE_POSTGRES_MAJOR_MISMATCH' }
+    if ($restoreMajor -cne [string]$PostgresMajor) { throw [P1PreflightException]::new('RESTORE_POSTGRES_MAJOR_MISMATCH') }
     $null = Invoke-Tool $docker @('exec', $container, 'createdb', '-U', 'postgres', $database)
     $phase = 'copy-production'
     Copy-Database $sourceConnection
-    if ((Read-Pg $sourceConnection $identityQuery) -cne $production) { throw 'SOURCE_CLUSTER_CHANGED' }
+    if ((Read-Pg $sourceConnection $identityQuery) -cne $production) { throw [P1PreflightException]::new('SOURCE_CLUSTER_CHANGED') }
     Remove-Variable sourceConnection
 
     $phase = 'restore-before'
     $before = Invoke-Isolated @('node', 'scripts/checkP1Isolation.js', 'restore-before') | ConvertFrom-Json
-    if (!$before.isolated -or $before.phase -ne 'restore-before') { throw 'RESTORE_BEFORE_INVALID' }
+    if (!$before.isolated -or $before.phase -ne 'restore-before') { throw [P1PreflightException]::new('RESTORE_BEFORE_INVALID') }
     $phase = 'migrate-isolated-copy'
     $null = Invoke-Isolated @('./node_modules/.bin/prisma', 'migrate', 'deploy')
     $phase = 'restore-after'
     $after = Invoke-Isolated @('node', 'scripts/checkP1Isolation.js', 'restore-after') | ConvertFrom-Json
-    if (!$after.isolated -or $after.phase -ne 'restore-after' -or @($after.pending).Count -ne 0) { throw 'RESTORE_AFTER_INVALID' }
+    if (!$after.isolated -or $after.phase -ne 'restore-after' -or @($after.pending).Count -ne 0) { throw [P1PreflightException]::new('RESTORE_AFTER_INVALID') }
     $binding = Invoke-Tool $docker @('exec', $container, 'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1',
         '-U', 'postgres', '-d', $database, '-c', $orgQuery)
-    if ($binding -cne '1') { throw 'RESTORED_DEKONICA_BINDING_MISMATCH' }
+    if ($binding -cne '1') { throw [P1PreflightException]::new('RESTORED_DEKONICA_BINDING_MISMATCH') }
 
     $phase = 'discard-isolated-copy'
     $null = Invoke-Tool $docker @('rm', '-f', '-v', $container)
@@ -340,9 +394,10 @@ USER node
     Write-Output $receipt
 } catch {
     # External errors may contain URLs, credentials, SQL or personal data.
-    $reason = $_.Exception.Message
-    if ($reason -cnotmatch '^[A-Z][A-Z0-9_]{2,80}$') { $reason = 'OPERATION_FAILED' }
-    throw "P1_PREFLIGHT_BLOCKED [$phase] $reason"
+    $reason = if ($_.Exception -is [P1PreflightException]) { $_.Exception.Message } else { 'OPERATION_FAILED' }
+    $line = $_.InvocationInfo.ScriptLineNumber
+    $type = $_.Exception.GetType().Name
+    throw "P1_PREFLIGHT_BLOCKED [$phase] line=$line type=$type $reason"
 } finally {
     if ($started) {
         try { $null = Invoke-Tool $docker @('rm', '-f', '-v', $container) } catch { Write-Warning "Cleanup required for local container $container" }

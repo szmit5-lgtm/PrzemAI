@@ -83,3 +83,16 @@ Raport PASS jest dowodem próby dla wskazanego SHA i jest wejściem do osobno za
 6. Zweryfikować archiwum rollbacku w zatwierdzonym środowisku, a następnie dopiero po spełnieniu powyższych bramek uruchomić z `main` ręczny workflow. Zachować raport PASS dla dokładnego SHA i niezależnych klastrów.
 7. Dopiero po rzeczywistej próbie i osobnej kontroli celu wdrożenia wykonać etapowy cutover API, WWW i workera, z działającym rollbackiem. Nie traktować przejścia CI syntetycznego jako potwierdzenia rzeczywistej migracji.
 
+
+
+### Staging bez publicznego endpointu
+
+`Postgres-Vycl` ma prywatny `DATABASE_URL`. Dla tej konfiguracji skrypt weryfikuje powiązanie API stagingu z prywatnym endpointem i wykonuje odczyt identyfikatora klastra przez `railway ssh` w istniejącej usłudze bazy. Używa jawnie wskazanego istniejącego klucza zarejestrowanego w Railway. Zweryfikowany klucz hosta przekaźnika Railway musi być zaufany przez używany klient OpenSSH. Sonda korzysta z lokalnego gniazda Unix PostgreSQL i wymusza tryb tylko do odczytu. SQL zwraca wyłącznie identyfikator klastra i wymaga braku adresu TCP po stronie serwera. Produkcja nadal wymaga pełnej weryfikacji TLS. Żaden port stagingu nie jest otwierany.
+
+Poniższe polecenie uruchom z katalogu aktualnego checkoutu gałęzi wydania w zalogowanej sesji PowerShell 7. Dopytuje lokalnie o niepubliczne identyfikatory usług i ścieżkę do istniejącego klucza. Domyślne środowisko bazy produkcyjnej to `production`, a nazwa bazy to `railway`.
+
+```powershell
+& ./scripts/Invoke-RailwayP1.ps1 -Candidate fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3 -ProductionDatabaseProjectId (Read-Host 'UUID projektu respectful-light') -ProductionDatabaseService Postgres -ProductionWorkerService (Read-Host 'Nazwa lub ID workera production') -StagingDatabaseService Postgres-Vycl -StagingApiService (Read-Host 'Nazwa lub ID API staging') -StagingSshIdentityFile (Read-Host 'Ścieżka istniejącego klucza SSH Railway') -ExpectedWhatsAppPhoneNumberId (Read-Host 'Zatwierdzone ID telefonu WhatsApp') -PostgresMajor 18 -PostgresImage 'postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35' -ReceiptPath ("p1-preflight-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + ".json")
+```
+
+W GitHub Actions dla prywatnego stagingu użyj wyłącznie istniejącego, zatwierdzonego dostępu SSH. Środowisko chronione udostępnia `P1_RAILWAY_STAGING_SSH_API_TOKEN` i `P1_STAGING_SSH_PRIVATE_KEY` jako sekrety oraz zweryfikowany wpis OpenSSH `P1_STAGING_SSH_KNOWN_HOSTS` jako zmienną. Dla prywatnej ścieżki `P1_STAGING_READONLY_URL` jest zbędny. Brak dostępu SSH, niezgodny klaster lub niepoprawne TLS produkcji zatrzymują próbę przed dumpem. Diagnostyka pokazuje etap, linię, typ wyjątku i ograniczony kod błędu. Surowe odpowiedzi dostawców pozostają poza logiem.
