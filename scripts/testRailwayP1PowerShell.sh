@@ -78,10 +78,10 @@ case "$1" in
     [[ -z ${RAILWAY_TOKEN:-} && -z ${P1_PRODUCTION_READONLY_URL:-} ]]
     if [[ -n ${RAILWAY_API_TOKEN:-} ]]; then [[ "$RAILWAY_API_TOKEN" == test-staging-ssh ]]; fi
     [[ "${11}" == sh && "${12}" == -c && "${15}" == 5432 && "${16}" == staging ]]
-    [[ "${13}" == *"/var/run/postgresql"* && "${13}" == *"inet_server_addr() IS NULL"* && "${13}" == *"default_transaction_read_only=on"* ]]
+    [[ "${13}" == *"/var/run/postgresql"* && "${17}" == *"inet_server_addr() IS NULL"* && "${13}" == *"default_transaction_read_only=on"* ]]
     if [[ -n ${PRZEMAI_FIXTURE_SSH_FAIL:-} ]]; then
       echo fixtureNeverPrint >&2
-      exit 255
+      exit "$PRZEMAI_FIXTURE_SSH_FAIL"
     fi
     echo "${PRZEMAI_FIXTURE_STAGE_ID:-7708100274115854395}"
     ;;
@@ -175,12 +175,15 @@ if [[ "${PRZEMAI_FIXTURE_MAJOR}" == 18 ]]; then
   grep -Eq 'P1_PREFLIGHT_BLOCKED \[staging-identity\] line=[0-9]+' "$sandbox/private-denied"
   grep -q 'type=P1PreflightException' "$sandbox/private-denied"
   grep -q STAGING_CLUSTER_MISMATCH "$sandbox/private-denied"
-  if PRZEMAI_FIXTURE_SSH_FAIL=1 pwsh "${arguments[@]}" -Cloud > "$sandbox/ssh-denied" 2>&1; then
-    echo 'Unexpected success after private staging SSH failure' >&2
-    exit 1
-  fi
-  grep -q STAGING_PRIVATE_SSH_PROBE_FAILED "$sandbox/ssh-denied"
-  ! grep -q fixtureNeverPrint "$sandbox/private-denied" "$sandbox/ssh-denied"
+  for scenario in '72:STAGING_SSH_SOCKET_NOT_FOUND' '73:STAGING_SSH_POSTGRES_CONNECTION_FAILED' '74:STAGING_SSH_POSTGRES_QUERY_FAILED' '255:STAGING_SSH_TRANSPORT_FAILED'; do
+    if PRZEMAI_FIXTURE_SSH_FAIL="${scenario%%:*}" pwsh "${arguments[@]}" -Cloud > "$sandbox/ssh-denied" 2>&1; then
+      echo 'Unexpected success after private staging SSH failure' >&2
+      exit 1
+    fi
+    grep -q "${scenario#*:}" "$sandbox/ssh-denied"
+    ! grep -q fixtureNeverPrint "$sandbox/ssh-denied"
+  done
+  ! grep -q fixtureNeverPrint "$sandbox/private-denied"
   echo 'Private staging uses the scoped SSH socket, rejects the production cluster and redacts SSH diagnostics'
 fi
 diagnostic=(-NoProfile -File scripts/Invoke-RailwayP1.ps1 -DiagnoseProductionConnection

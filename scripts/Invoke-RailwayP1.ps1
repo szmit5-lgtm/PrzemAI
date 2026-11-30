@@ -114,6 +114,44 @@ function Get-RailwayVariables($ProjectId, $EnvironmentName, $Service, $Token) {
     return $json | ConvertFrom-Json -AsHashtable
 }
 
+function Get-PrivateSshProbe {
+    return @'
+set -eu
+export PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5000'
+export PGPASSWORD="${POSTGRES_PASSWORD:-}"
+command -v psql >/dev/null 2>&1 || exit 71
+socket_dir=
+for dir in /var/run/postgresql /tmp; do
+    if [ -S "$dir/.s.PGSQL.$1" ]; then socket_dir="$dir"; break; fi
+done
+[ -n "$socket_dir" ] || exit 72
+status=0
+psql -X -w -qAt -v ON_ERROR_STOP=1 -h "$socket_dir" -p "$1" -U "${POSTGRES_USER:-postgres}" -d "$2" -c "$3" || status=$?
+case "$status" in
+    0) exit 0 ;;
+    2) exit 73 ;;
+    3) exit 74 ;;
+    *) exit 75 ;;
+esac
+'@
+}
+
+function Get-PrivateSshFailure([System.Exception]$Failure, [string]$Scope) {
+    $suffix = if ($Failure -is [P1PreflightException]) {
+        switch ($Failure.Message) {
+            'COMMAND_FAILED_71' { 'SSH_PSQL_MISSING' }
+            'COMMAND_FAILED_72' { 'SSH_SOCKET_NOT_FOUND' }
+            'COMMAND_FAILED_73' { 'SSH_POSTGRES_CONNECTION_FAILED' }
+            'COMMAND_FAILED_74' { 'SSH_POSTGRES_QUERY_FAILED' }
+            'COMMAND_FAILED_75' { 'SSH_PSQL_EXECUTION_FAILED' }
+            'COMMAND_FAILED_255' { 'SSH_TRANSPORT_FAILED' }
+            'PROCESS_TIMEOUT' { 'SSH_TIMEOUT' }
+            default { 'PRIVATE_SSH_PROBE_FAILED' }
+        }
+    } else { 'PRIVATE_SSH_PROBE_FAILED' }
+    return "${Scope}_$suffix"
+}
+
 function Read-PrivateStagingIdentity([uri]$PrivateUrl, [string]$DatabaseName) {
     if (!$StagingSshIdentityFile -or !(Test-Path -LiteralPath $StagingSshIdentityFile -PathType Leaf)) {
         throw [P1PreflightException]::new('STAGING_EXISTING_SSH_IDENTITY_REQUIRED')
@@ -135,19 +173,15 @@ function Read-PrivateStagingIdentity([uri]$PrivateUrl, [string]$DatabaseName) {
 
     # OpenSSH protects transport to the staging service. The database connection
     # stays on the service's local Unix socket and must report no TCP server address.
-    $probe = @'
-set -eu
-export PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5000'
-export PGPASSWORD="${POSTGRES_PASSWORD:-}"
-exec psql -X -w -qAt -v ON_ERROR_STOP=1 -h /var/run/postgresql -p "$1" -U "${POSTGRES_USER:-postgres}" -d "$2" -c "SELECT system_identifier::text FROM pg_control_system() WHERE inet_server_addr() IS NULL AND current_setting('transaction_read_only') = 'on'"
-'@
+    $probe = Get-PrivateSshProbe
+    $sql = "SELECT system_identifier::text FROM pg_control_system() WHERE inet_server_addr() IS NULL AND current_setting('transaction_read_only') = 'on'"
     try {
         return Invoke-Tool $railway @('ssh', '--project', $StagingDatabaseProjectId,
             '--environment', $StagingDatabaseEnvironment, '--service', $StagingDatabaseService,
             '--identity-file', (Resolve-Path -LiteralPath $StagingSshIdentityFile).ProviderPath,
-            '--', 'sh', '-c', $probe, 'p1-staging-probe', [string]$PrivateUrl.Port, $DatabaseName) $auth -CommandTimeoutSeconds 45
+            '--', 'sh', '-c', ($probe.Replace("`r`n", "`n")), 'p1-staging-probe', [string]$PrivateUrl.Port, $DatabaseName, $sql) $auth -CommandTimeoutSeconds 45
     } catch {
-        throw [P1PreflightException]::new('STAGING_PRIVATE_SSH_PROBE_FAILED')
+        throw [P1PreflightException]::new((Get-PrivateSshFailure $_.Exception 'STAGING'))
     }
 }
 
@@ -204,43 +238,12 @@ function Read-ProductionSsh([uri]$PrivateUrl, [string]$Sql) {
         [uri]::UnescapeDataString($PrivateUrl.AbsolutePath.TrimStart('/')) -cne $ExpectedDatabaseName) {
         throw [P1PreflightException]::new('INVALID_PRODUCTION_PRIVATE_ENDPOINT')
     }
-    $probe = @'
-set -eu
-export PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5000'
-export PGPASSWORD="${POSTGRES_PASSWORD:-}"
-command -v psql >/dev/null 2>&1 || exit 71
-socket_dir=
-for dir in /var/run/postgresql /tmp; do
-    if [ -S "$dir/.s.PGSQL.$1" ]; then socket_dir="$dir"; break; fi
-done
-[ -n "$socket_dir" ] || exit 72
-status=0
-psql -X -w -qAt -v ON_ERROR_STOP=1 -h "$socket_dir" -p "$1" -U "${POSTGRES_USER:-postgres}" -d "$2" -c "$3" || status=$?
-case "$status" in
-    0) exit 0 ;;
-    2) exit 73 ;;
-    3) exit 74 ;;
-    *) exit 75 ;;
-esac
-'@
+    $probe = Get-PrivateSshProbe
     try {
         $argsList = Get-ProductionSshArguments $probe 'p1-production-probe' $PrivateUrl @(($Sql.Replace("`r`n", "`n")))
         return Invoke-Tool $railway $argsList -CommandTimeoutSeconds 45
     } catch {
-        $reason = 'PRODUCTION_PRIVATE_SSH_PROBE_FAILED'
-        if ($_.Exception -is [P1PreflightException]) {
-            $reason = switch ($_.Exception.Message) {
-                'COMMAND_FAILED_71' { 'PRODUCTION_SSH_PSQL_MISSING' }
-                'COMMAND_FAILED_72' { 'PRODUCTION_SSH_SOCKET_NOT_FOUND' }
-                'COMMAND_FAILED_73' { 'PRODUCTION_SSH_POSTGRES_CONNECTION_FAILED' }
-                'COMMAND_FAILED_74' { 'PRODUCTION_SSH_POSTGRES_QUERY_FAILED' }
-                'COMMAND_FAILED_75' { 'PRODUCTION_SSH_PSQL_EXECUTION_FAILED' }
-                'COMMAND_FAILED_255' { 'PRODUCTION_SSH_TRANSPORT_FAILED' }
-                'PROCESS_TIMEOUT' { 'PRODUCTION_SSH_TIMEOUT' }
-                default { 'PRODUCTION_PRIVATE_SSH_PROBE_FAILED' }
-            }
-        }
-        throw [P1PreflightException]::new($reason)
+        throw [P1PreflightException]::new((Get-PrivateSshFailure $_.Exception 'PRODUCTION'))
     }
 }
 
