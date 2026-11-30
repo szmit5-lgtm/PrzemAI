@@ -96,3 +96,15 @@ Poniższe polecenie uruchom z katalogu aktualnego checkoutu gałęzi wydania w z
 ```
 
 W GitHub Actions dla prywatnego stagingu użyj wyłącznie istniejącego, zatwierdzonego dostępu SSH. Środowisko chronione udostępnia `P1_RAILWAY_STAGING_SSH_API_TOKEN` i `P1_STAGING_SSH_PRIVATE_KEY` jako sekrety oraz zweryfikowany wpis OpenSSH `P1_STAGING_SSH_KNOWN_HOSTS` jako zmienną. Dla prywatnej ścieżki `P1_STAGING_READONLY_URL` jest zbędny. Brak dostępu SSH, niezgodny klaster lub niepoprawne TLS produkcji zatrzymują próbę przed dumpem. Diagnostyka pokazuje etap, linię, typ wyjątku i ograniczony kod błędu. Surowe odpowiedzi dostawców pozostają poza logiem.
+
+### Diagnostyka połączenia produkcyjnego
+
+Do odtworzenia błędu klienta PostgreSQL bez dumpu uruchom z aktualnego checkoutu i zalogowanej sesji Railway:
+
+```powershell
+& ./scripts/Invoke-RailwayP1.ps1 -DiagnoseProductionConnection -PostgresMajor 18 -ProductionDatabaseProjectId (Read-Host 'UUID projektu respectful-light') -ProductionDatabaseService Postgres -PostgresRootCertificate $( $ca = Read-Host 'Ścieżka zatwierdzonego pliku CA PEM lub Enter dla system'; if ($ca) { $ca } else { 'system' } )
+```
+
+Tryb odczytuje bieżące powiązanie aplikacji i pobiera parametry wyłącznie z zatwierdzonego endpointu Railway. Sprawdza wersję `psql`, przekazuje parametry w środowisku procesu, weryfikuje nazwę hosta przez `verify-full` i potwierdza TLS w `pg_stat_ssl`. Zapytanie wymaga trybu tylko do odczytu oraz potwierdza identyfikator klastra i główną wersję serwera. Tryb kończy pracę po jednym zapytaniu. Możesz użyć istniejącego zaufanego pliku CA PEM przekazanego przez operatora certyfikacji. Pozostaw `system`, jeśli magazyn systemowy już ufa wystawcy.
+
+Wynik błędu zawiera wyłącznie kod klasy, etap, linię i typ wyjątku. Kody `PG_TLS_HOSTNAME_MISMATCH`, `PG_TLS_CA_UNAVAILABLE`, `PG_TLS_CERTIFICATE_UNTRUSTED`, `PG_TLS_NEGOTIATION_FAILED`, `PG_DNS_FAILED`, `PG_CONNECTION_FAILED` oraz `PG_AUTHENTICATION_FAILED` rozdzielają najczęstsze przyczyny starego `COMMAND_FAILED_2`. Wynik `PASS` potwierdza tylko połączenie. Pełna próba i pozostałe bramki P1 nadal obowiązują.

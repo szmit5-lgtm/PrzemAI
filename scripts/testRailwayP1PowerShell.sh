@@ -65,8 +65,20 @@ MOCK
 cat > "$sandbox/bin/psql" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
+if [[ "$1" == --version ]]; then echo "psql (PostgreSQL) $PRZEMAI_FIXTURE_MAJOR.0"; exit; fi
 [[ "$PGOPTIONS" == *default_transaction_read_only=on* && "$PGSSLMODE" == verify-full ]]
 [[ -z ${RAILWAY_TOKEN:-} && -z ${P1_PRODUCTION_READONLY_URL:-} ]]
+[[ "$PGGSSENCMODE" == disable && "$PGSSLSNI" == 1 && "$LC_ALL" == C ]]
+if [[ "${*: -1}" == *pg_stat_ssl* ]]; then
+  [[ "$PGHOST" == synthetic-prod.invalid && "$PGPORT" == 5432 && "$PGDATABASE" == railway && "$PGUSER" == postgres ]]
+  [[ "$PGPASSWORD" == fixtureNeverPrint ]]
+  if [[ -n ${PRZEMAI_FIXTURE_PSQL_ERROR:-} ]]; then
+    printf 'psql: error: %s\nfixtureNeverPrint\n' "$PRZEMAI_FIXTURE_PSQL_ERROR" >&2
+    exit 2
+  fi
+  echo "7673220878021664822|${PRZEMAI_FIXTURE_MAJOR}"
+  exit
+fi
 case "$PGHOST:${*: -1}" in
   *pg_roles*) [[ "$PGUSER" == readonly ]]; echo "${PRZEMAI_FIXTURE_ROLE_COUNT:-0}" ;;
   synthetic-prod.invalid:*system_identifier*) echo "${PRZEMAI_FIXTURE_PROD_ID:-7673220878021664822}" ;;
@@ -145,6 +157,32 @@ if [[ "${PRZEMAI_FIXTURE_MAJOR}" == 18 ]]; then
   ! grep -q fixtureNeverPrint "$sandbox/private-denied" "$sandbox/ssh-denied"
   echo 'Private staging uses the scoped SSH socket, rejects the production cluster and redacts SSH diagnostics'
 fi
+diagnostic=(-NoProfile -File scripts/Invoke-RailwayP1.ps1 -DiagnoseProductionConnection
+  -ProductionDatabaseService ProdPg -PostgresMajor "$PRZEMAI_FIXTURE_MAJOR")
+if [[ -n "$PRZEMAI_FIXTURE_CROSS_PROJECT" ]]; then
+  diagnostic+=(-ProductionDatabaseProjectId 11111111-1111-4111-8111-111111111111)
+fi
+pwsh "${diagnostic[@]}" > "$sandbox/diagnostic-pass"
+grep -q '"diagnostic":"PASS","tls":"verify-full"' "$sandbox/diagnostic-pass"
+diagnostic_cases=(
+  'PG_TLS_HOSTNAME_MISMATCH|server certificate for x does not match host name fixtureNeverPrint'
+  'PG_TLS_CA_UNAVAILABLE|root certificate file does not exist'
+  'PG_TLS_CERTIFICATE_UNTRUSTED|SSL error: certificate verify failed'
+  'PG_TLS_NEGOTIATION_FAILED|server does not support SSL, but SSL was required'
+  'PG_DNS_FAILED|could not translate host name fixtureNeverPrint to address'
+  'PG_CONNECTION_FAILED|Connection refused'
+  'PG_AUTHENTICATION_FAILED|FATAL: password authentication failed for user fixtureNeverPrint'
+  'PG_UNCLASSIFIED_FAILURE|UNEXPECTEDUPPERCASESECRET'
+)
+for diagnostic_case in "${diagnostic_cases[@]}"; do
+  if PRZEMAI_FIXTURE_PSQL_ERROR="${diagnostic_case#*|}" pwsh "${diagnostic[@]}" > "$sandbox/diagnostic-denied" 2>&1; then
+    echo 'Connection diagnostic accepted a failed PostgreSQL probe' >&2
+    exit 1
+  fi
+  grep -q "${diagnostic_case%%|*}" "$sandbox/diagnostic-denied"
+  ! grep -Eq 'fixtureNeverPrint|UNEXPECTEDUPPERCASESECRET' "$sandbox/diagnostic-denied"
+done
+echo 'Diagnostic distinguishes certificate, hostname, DNS, network and authentication without emitting provider output'
 if [[ ${1:-} == --guards-only ]]; then exit; fi
 
 docker run -d --name "$PRZEMAI_FIXTURE_CONTAINER" --network none   -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=railway "$fixture_image" >/dev/null

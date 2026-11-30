@@ -1,15 +1,15 @@
 #requires -Version 7.4
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = "Rehearsal")]
 param(
     [ValidatePattern('^[0-9a-f]{40}$')]
     [string]$Candidate = '2eabd1abf537fb27fdbf9fbf83f0bbe4d4f23eaf',
     [Parameter(Mandatory)][string]$ProductionDatabaseService,
-    [Parameter(Mandatory)][string]$StagingDatabaseService,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9]{1,32}$')][string]$ExpectedWhatsAppPhoneNumberId,
+    [Parameter(Mandatory, ParameterSetName = "Rehearsal")][string]$StagingDatabaseService,
+    [Parameter(Mandatory, ParameterSetName = "Rehearsal")][ValidatePattern('^[0-9]{1,32}$')][string]$ExpectedWhatsAppPhoneNumberId,
     [string]$ExpectedDatabaseName = 'railway',
     [string]$ProductionApiService = 'PrzemAI',
-    [Parameter(Mandatory)][string]$ProductionWorkerService,
-    [Parameter(Mandatory)][string]$StagingApiService,
+    [Parameter(Mandatory, ParameterSetName = "Rehearsal")][string]$ProductionWorkerService,
+    [Parameter(Mandatory, ParameterSetName = "Rehearsal")][string]$StagingApiService,
     [string]$StagingWorkerService,
     [string]$StagingSshIdentityFile,
     [ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$ProductionDatabaseProjectId = '8b898b94-7bca-4a34-af28-8f114d776825',
@@ -23,6 +23,7 @@ param(
     [string]$PostgresRootCertificate = 'system',
     [ValidateRange(60, 14400)][int]$TimeoutSeconds = 1800,
     [string]$RailwayCli = 'railway',
+    [Parameter(Mandatory, ParameterSetName = "Diagnostic")][switch]$DiagnoseProductionConnection,
     [switch]$Cloud,
     [string]$ReceiptPath
 )
@@ -67,13 +68,31 @@ function Start-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{
     return [Diagnostics.Process]::Start($info)
 }
 
-function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}, [int]$CommandTimeoutSeconds = $TimeoutSeconds) {
+function Get-PgFailureCode([string]$Stderr) {
+    switch -Regex ($Stderr) {
+        'does not match (?:host|the host)|hostname mismatch|certificate.*not valid for' { return 'PG_TLS_HOSTNAME_MISMATCH' }
+        'root certificate file|root certificate.*(?:load|read)|could not load.*certificate|system root certificates.*unavailable' { return 'PG_TLS_CA_UNAVAILABLE' }
+        'certificate verify failed|self[- ]signed certificate|unable to get.*issuer|certificate has expired|certificate.*not yet valid' { return 'PG_TLS_CERTIFICATE_UNTRUSTED' }
+        'server does not support SSL|SSL is not enabled|SSL error|TLS alert|SSL SYSCALL|SSL handshake' { return 'PG_TLS_NEGOTIATION_FAILED' }
+        'could not translate host name|Name or service not known|Temporary failure in name resolution|getaddrinfo failed|No such host' { return 'PG_DNS_FAILED' }
+        'password authentication failed|no password supplied|pg_hba.conf|SASL authentication|role .* does not exist|authentication failed' { return 'PG_AUTHENTICATION_FAILED' }
+        'database .* does not exist' { return 'PG_DATABASE_NOT_FOUND' }
+        'permission denied|insufficient privilege' { return 'PG_QUERY_PERMISSION_DENIED' }
+        'connection refused|timed? ?out|timeout expired|no route to host|network is unreachable|server closed the connection|connection reset|could not connect to server' { return 'PG_CONNECTION_FAILED' }
+        default { return 'PG_UNCLASSIFIED_FAILURE' }
+    }
+}
+
+function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}, [int]$CommandTimeoutSeconds = $TimeoutSeconds, [switch]$ClassifyPgFailure) {
     $proc = Start-Tool $Command $Arguments $Environment
     try {
         $out = $proc.StandardOutput.ReadToEndAsync()
         $err = $proc.StandardError.ReadToEndAsync()
         if (!$proc.WaitForExit($CommandTimeoutSeconds * 1000)) { throw [P1PreflightException]::new('PROCESS_TIMEOUT') }
-        if ($proc.ExitCode -ne 0) { throw [P1PreflightException]::new("COMMAND_FAILED_$($proc.ExitCode)") }
+        if ($proc.ExitCode -ne 0) {
+            if ($ClassifyPgFailure) { throw [P1PreflightException]::new((Get-PgFailureCode $err.GetAwaiter().GetResult())) }
+            throw [P1PreflightException]::new("COMMAND_FAILED_$($proc.ExitCode)")
+        }
         return $out.GetAwaiter().GetResult().Trim()
     } finally {
         if (!$proc.HasExited) { $proc.Kill($true) }
@@ -158,12 +177,13 @@ function Get-PgConnection([string]$Url, [string]$ExpectedName) {
         PGUSER = [uri]::UnescapeDataString($credentials[0])
         PGPASSWORD = [uri]::UnescapeDataString($credentials[1])
         PGSSLMODE = 'verify-full'; PGSSLROOTCERT = $PostgresRootCertificate
+        PGGSSENCMODE = 'disable'; PGSSLSNI = '1'; LC_ALL = 'C'
         PGCONNECT_TIMEOUT = '10'; PGOPTIONS = '-c default_transaction_read_only=on'
     }
 }
 
 function Read-Pg([hashtable]$Connection, [string]$Sql) {
-    return Invoke-Tool $psql @('-X', '-w', '-At', '-v', 'ON_ERROR_STOP=1', '-c', $Sql) $Connection
+    return Invoke-Tool $psql @('-X', '-w', '-At', '-v', 'ON_ERROR_STOP=1', '-c', $Sql) $Connection -ClassifyPgFailure
 }
 
 function Copy-Database([hashtable]$Connection) {
@@ -200,32 +220,45 @@ function Invoke-Isolated([string[]]$Arguments) {
 }
 
 try {
-    $git = (Get-Command git -CommandType Application | Select-Object -First 1).Source
-    $docker = (Get-Command docker -CommandType Application | Select-Object -First 1).Source
     $psql = (Get-Command psql -CommandType Application | Select-Object -First 1).Source
-    $pgDump = (Get-Command pg_dump -CommandType Application | Select-Object -First 1).Source
     $railway = (Get-Command $RailwayCli -CommandType Application | Select-Object -First 1).Source
-    if ($PostgresImage -notmatch ('^postgres:' + $PostgresMajor + '-bookworm@sha256:[0-9a-f]{64}$')) { throw [P1PreflightException]::new('POSTGRES_IMAGE_MAJOR_MISMATCH') }
-    if ((Invoke-Tool $pgDump @('--version')) -notmatch ('^pg_dump \(PostgreSQL\) ' + $PostgresMajor + '\.')) {
-        throw [P1PreflightException]::new('PG_DUMP_MAJOR_MISMATCH')
+    if ((Invoke-Tool $psql @('--version')) -notmatch ('^psql \(PostgreSQL\) ' + $PostgresMajor + '\.')) {
+        throw [P1PreflightException]::new('PSQL_MAJOR_MISMATCH')
     }
     if ([IO.Path]::GetExtension($railway) -in @('.cmd', '.bat')) { throw [P1PreflightException]::new('USE_STANDALONE_RAILWAY_EXE') }
-    if ($ReceiptPath -and (Test-Path -LiteralPath $ReceiptPath)) { throw [P1PreflightException]::new('RECEIPT_ALREADY_EXISTS') }
-    if ((Invoke-Tool $git @('rev-parse', '--verify', "$Candidate^{commit}")) -cne $Candidate) { throw [P1PreflightException]::new('CANDIDATE_NOT_FOUND') }
-    if ((Invoke-Tool $docker @('context', 'show')) -notin @('default', 'desktop-linux') -or $env:DOCKER_HOST -or $env:DOCKER_CONTEXT) {
-        throw [P1PreflightException]::new('LOCAL_DOCKER_REQUIRED')
+    if ($PostgresRootCertificate -cne 'system' -and !(Test-Path -LiteralPath $PostgresRootCertificate -PathType Leaf)) {
+        throw [P1PreflightException]::new('PG_TLS_CA_UNAVAILABLE')
     }
-    $endpoint = Invoke-Tool $docker @('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
-    if ($endpoint -notmatch '^(npipe:/{4}\./pipe/docker(?:_engine|DesktopLinuxEngine)|unix:///(var/run/docker\.sock|run/[^/]+/docker\.sock))$') {
-        throw [P1PreflightException]::new('LOCAL_DOCKER_ENDPOINT_REQUIRED')
+    if ($PostgresRootCertificate -cne 'system') {
+        $PostgresRootCertificate = (Resolve-Path -LiteralPath $PostgresRootCertificate).ProviderPath
     }
-    if ((Invoke-Tool $docker @('info', '--format', '{{.OSType}}')) -ne 'linux') { throw [P1PreflightException]::new('LINUX_CONTAINERS_REQUIRED') }
-    if ($StagingEnvironment -ieq 'production') { throw [P1PreflightException]::new('STAGING_ENVIRONMENT_EQUALS_PRODUCTION') }
+    if (!$DiagnoseProductionConnection) {
+        $git = (Get-Command git -CommandType Application | Select-Object -First 1).Source
+        $docker = (Get-Command docker -CommandType Application | Select-Object -First 1).Source
+        $pgDump = (Get-Command pg_dump -CommandType Application | Select-Object -First 1).Source
+        if ($PostgresImage -notmatch ('^postgres:' + $PostgresMajor + '-bookworm@sha256:[0-9a-f]{64}$')) { throw [P1PreflightException]::new('POSTGRES_IMAGE_MAJOR_MISMATCH') }
+        if ((Invoke-Tool $pgDump @('--version')) -notmatch ('^pg_dump \(PostgreSQL\) ' + $PostgresMajor + '\.')) {
+            throw [P1PreflightException]::new('PG_DUMP_MAJOR_MISMATCH')
+        }
+        if ($ReceiptPath -and (Test-Path -LiteralPath $ReceiptPath)) { throw [P1PreflightException]::new('RECEIPT_ALREADY_EXISTS') }
+        if ((Invoke-Tool $git @('rev-parse', '--verify', "$Candidate^{commit}")) -cne $Candidate) { throw [P1PreflightException]::new('CANDIDATE_NOT_FOUND') }
+        if ((Invoke-Tool $docker @('context', 'show')) -notin @('default', 'desktop-linux') -or $env:DOCKER_HOST -or $env:DOCKER_CONTEXT) {
+            throw [P1PreflightException]::new('LOCAL_DOCKER_REQUIRED')
+        }
+        $endpoint = Invoke-Tool $docker @('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
+        if ($endpoint -notmatch '^(npipe:/{4}\./pipe/docker(?:_engine|DesktopLinuxEngine)|unix:///(var/run/docker\.sock|run/[^/]+/docker\.sock))$') {
+            throw [P1PreflightException]::new('LOCAL_DOCKER_ENDPOINT_REQUIRED')
+        }
+        if ((Invoke-Tool $docker @('info', '--format', '{{.OSType}}')) -ne 'linux') { throw [P1PreflightException]::new('LINUX_CONTAINERS_REQUIRED') }
+        if ($StagingEnvironment -ieq 'production') { throw [P1PreflightException]::new('STAGING_ENVIRONMENT_EQUALS_PRODUCTION') }
+
+    }
 
     $phase = 'railway-configuration'
     if ($Cloud) {
-        if (!$env:P1_RAILWAY_PRODUCTION_TOKEN -or !$env:P1_RAILWAY_STAGING_TOKEN -or
-            $env:P1_RAILWAY_PRODUCTION_TOKEN -ceq $env:P1_RAILWAY_STAGING_TOKEN -or
+        if (!$env:P1_RAILWAY_PRODUCTION_TOKEN -or
+            (!$DiagnoseProductionConnection -and (!$env:P1_RAILWAY_STAGING_TOKEN -or
+                $env:P1_RAILWAY_PRODUCTION_TOKEN -ceq $env:P1_RAILWAY_STAGING_TOKEN)) -or
             !$env:P1_PRODUCTION_READONLY_URL) { throw [P1PreflightException]::new('CLOUD_SCOPED_ACCESS_REQUIRED') }
     } else {
         $null = Invoke-Tool $railway @('whoami')
@@ -237,6 +270,28 @@ try {
     $api = Get-RailwayVariables $project production $ProductionApiService $env:P1_RAILWAY_PRODUCTION_TOKEN
     $pgToken = if ($sameProduction) { $env:P1_RAILWAY_PRODUCTION_TOKEN } else { $env:P1_RAILWAY_PRODUCTION_DB_TOKEN }
     $pg = Get-RailwayVariables $ProductionDatabaseProjectId $ProductionDatabaseEnvironment $ProductionDatabaseService $pgToken
+    if ($DiagnoseProductionConnection) {
+        Confirm-DatabaseBinding $api $pg $ExpectedDatabaseName $sameProduction
+        $sourceConnection = Get-PgConnection $pg['DATABASE_PUBLIC_URL'] $ExpectedDatabaseName
+        if ($Cloud) {
+            $credential = Get-PgConnection $env:P1_PRODUCTION_READONLY_URL $ExpectedDatabaseName
+            if ($credential.PGHOST -cne $sourceConnection.PGHOST -or $credential.PGPORT -ne $sourceConnection.PGPORT -or
+                $credential.PGUSER -ceq $sourceConnection.PGUSER) { throw [P1PreflightException]::new('CLOUD_READONLY_BINDING_MISMATCH') }
+            $sourceConnection = $credential
+        }
+        $phase = 'source-postgresql-diagnostic'
+        $identity = Read-Pg $sourceConnection @'
+SELECT system_identifier::text || '|' || (current_setting('server_version_num')::int / 10000)::text
+FROM pg_control_system()
+WHERE current_setting('transaction_read_only') = 'on'
+  AND EXISTS (SELECT FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)
+'@
+        if ($identity -cne "$production|$PostgresMajor") {
+            throw [P1PreflightException]::new('PG_DIAGNOSTIC_IDENTITY_VERSION_OR_TLS_MISMATCH')
+        }
+        Write-Output '{"diagnostic":"PASS","tls":"verify-full","cluster":"verified","transaction":"read-only"}'
+        return
+    }
     $stagePgToken = if ($sameStaging) { $env:P1_RAILWAY_STAGING_TOKEN } else { $env:P1_RAILWAY_STAGING_DB_TOKEN }
     $stagePg = Get-RailwayVariables $StagingDatabaseProjectId $StagingDatabaseEnvironment $StagingDatabaseService $stagePgToken
     if ($api['WHATSAPP_PHONE_NUMBER_ID'] -cne $ExpectedWhatsAppPhoneNumberId -or

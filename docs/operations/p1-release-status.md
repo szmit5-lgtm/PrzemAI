@@ -17,6 +17,8 @@ Ostatnia weryfikacja odnośników Git, 30 listopada 2026. [Procedura wydania](ra
 
 ## Stan zgłoszony przez właściciela
 
+- Właściciel potwierdził `SSH_OK` na `Postgres-Vycl` z istniejącym kluczem. Kolejna próba zatrzymała się wcześniej, na połączeniu `psql` do produkcji w fazie `source-identities`. Kod zakończenia 2 nie wskazuje samodzielnie przyczyny. Dodano krótki tryb odczytowy z klasyfikacją TLS, DNS, sieci i uwierzytelnienia. [Polecenie diagnostyczne](railway-p1-candidate.md#diagnostyka-połączenia-produkcyjnego)
+
 - Właściciel potwierdził źródło produkcyjne `respectful-light / Postgres`, dostęp do pięciu usług w swoim środowisku oraz brak `DATABASE_PUBLIC_URL` w `Postgres-Vycl`. W lokalnej próbie kod `85bd928` zatrzymał się na odczycie brakującej zmiennej. Zmiana obsługuje to przez prywatny odczyt identyfikatora po SSH. Rzeczywisty przebieg po poprawce nadal wymaga wyniku PASS. [Polecenie uruchomienia](railway-p1-candidate.md#staging-bez-publicznego-endpointu)
 
 - Ostatnio zgłoszone SHA produkcyjnego backendu to `198d58c5b96c3cde83424280443ed62d9be7cb0f`. Bieżący SHA produkcji wymaga sprawdzenia w Railway.
