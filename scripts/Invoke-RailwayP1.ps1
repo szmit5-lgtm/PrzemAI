@@ -24,6 +24,9 @@ param(
     [ValidateRange(60, 14400)][int]$TimeoutSeconds = 1800,
     [string]$RailwayCli = 'railway',
     [Parameter(Mandatory, ParameterSetName = "Diagnostic")][switch]$DiagnoseProductionConnection,
+    [Parameter(ParameterSetName = "Diagnostic")][string]$ProductionSshIdentityFile,
+    [Parameter(ParameterSetName = "Diagnostic")][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ApprovedCaSha256,
+    [Parameter(ParameterSetName = "Diagnostic")][switch]$ProductionSshSocketDiagnostic,
     [switch]$Cloud,
     [string]$ReceiptPath
 )
@@ -182,6 +185,49 @@ function Get-PgConnection([string]$Url, [string]$ExpectedName) {
     }
 }
 
+function Read-ProductionSsh([uri]$PrivateUrl, [string]$Sql) {
+    if ($Cloud -or !$ProductionSshIdentityFile -or !(Test-Path -LiteralPath $ProductionSshIdentityFile -PathType Leaf)) {
+        throw [P1PreflightException]::new('PRODUCTION_EXISTING_SSH_IDENTITY_REQUIRED')
+    }
+    if (!$PrivateUrl -or $PrivateUrl.Scheme -notin @('postgres', 'postgresql') -or
+        !$PrivateUrl.Host.EndsWith('.railway.internal') -or $PrivateUrl.Port -lt 1 -or
+        $ExpectedDatabaseName -cnotmatch '^[a-zA-Z0-9_.-]{1,63}$' -or
+        [uri]::UnescapeDataString($PrivateUrl.AbsolutePath.TrimStart('/')) -cne $ExpectedDatabaseName) {
+        throw [P1PreflightException]::new('INVALID_PRODUCTION_PRIVATE_ENDPOINT')
+    }
+    $probe = @'
+set -eu
+export PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=5000'
+export PGPASSWORD="${POSTGRES_PASSWORD:-}"
+exec psql -X -w -qAt -v ON_ERROR_STOP=1 -h /var/run/postgresql -p "$1" -U "${POSTGRES_USER:-postgres}" -d "$2" -c "$3"
+'@
+    try {
+        return Invoke-Tool $railway @('ssh', '--project', $ProductionDatabaseProjectId,
+            '--environment', $ProductionDatabaseEnvironment, '--service', $ProductionDatabaseService,
+            '--identity-file', (Resolve-Path -LiteralPath $ProductionSshIdentityFile).ProviderPath,
+            '--', 'sh', '-c', $probe, 'p1-production-probe', [string]$PrivateUrl.Port, $ExpectedDatabaseName, $Sql) -CommandTimeoutSeconds 45
+    } catch {
+        throw [P1PreflightException]::new('PRODUCTION_PRIVATE_SSH_PROBE_FAILED')
+    }
+}
+
+function Confirm-ApprovedCa([string]$Pem) {
+    if ($Pem -cnotmatch '\A\s*-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----\s*\z') {
+        throw [P1PreflightException]::new('PG_CA_SINGLE_PEM_REQUIRED')
+    }
+    $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem($Pem)
+    try {
+        if ($cert.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256) -ine $ApprovedCaSha256) {
+            throw [P1PreflightException]::new('PG_CA_APPROVED_FINGERPRINT_MISMATCH')
+        }
+        $constraints = $cert.Extensions['2.5.29.19']
+        if ($constraints -isnot [Security.Cryptography.X509Certificates.X509BasicConstraintsExtension] -or
+            !$constraints.CertificateAuthority -or $cert.NotBefore -gt (Get-Date) -or $cert.NotAfter -lt (Get-Date)) {
+            throw [P1PreflightException]::new('PG_CA_NOT_VALID')
+        }
+    } finally { $cert.Dispose() }
+}
+
 function Read-Pg([hashtable]$Connection, [string]$Sql) {
     return Invoke-Tool $psql @('-X', '-w', '-At', '-v', 'ON_ERROR_STOP=1', '-c', $Sql) $Connection -ClassifyPgFailure
 }
@@ -272,6 +318,54 @@ try {
     $pg = Get-RailwayVariables $ProductionDatabaseProjectId $ProductionDatabaseEnvironment $ProductionDatabaseService $pgToken
     if ($DiagnoseProductionConnection) {
         Confirm-DatabaseBinding $api $pg $ExpectedDatabaseName $sameProduction
+        $privateUrl = [uri]$pg['DATABASE_URL']
+        if ($ProductionSshSocketDiagnostic) {
+            $phase = 'source-ssh-identity-diagnostic'
+            $identity = Read-ProductionSsh $privateUrl @'
+SELECT system_identifier::text || '|' || (current_setting('server_version_num')::int / 10000)::text
+FROM pg_control_system()
+WHERE inet_server_addr() IS NULL AND current_setting('transaction_read_only') = 'on'
+'@
+            if ($identity -cne "$production|$PostgresMajor" -or $production -ceq $staging) {
+                throw [P1PreflightException]::new('PRODUCTION_SSH_CLUSTER_MISMATCH')
+            }
+            Write-Output '{"diagnostic":"PASS","transport":"railway-ssh-unix-socket","cluster":"verified","transaction":"read-only"}'
+            return
+        }
+        if ($ProductionSshIdentityFile -and !$ApprovedCaSha256) {
+            throw [P1PreflightException]::new('PG_CA_INDEPENDENT_FINGERPRINT_REQUIRED')
+        }
+        if ($ApprovedCaSha256) {
+            $phase = 'source-approved-ca'
+            if ($ProductionSshIdentityFile -and $PostgresRootCertificate -ceq 'system') {
+                $response = Read-ProductionSsh $privateUrl @'
+WITH ca AS MATERIALIZED (
+    SELECT pg_read_binary_file(current_setting('ssl_ca_file'), 0, 65537) AS bytes
+    WHERE inet_server_addr() IS NULL AND current_setting('transaction_read_only') = 'on'
+      AND current_setting('ssl_ca_file') <> ''
+)
+SELECT system_identifier::text || '|' || (current_setting('server_version_num')::int / 10000)::text || '|'
+       || translate(encode(ca.bytes, 'base64'), E'\n\r', '')
+FROM pg_control_system() CROSS JOIN ca
+WHERE length(ca.bytes) <= 65536
+  AND convert_from(ca.bytes, 'UTF8') ~ '^[[:space:]]*-----BEGIN CERTIFICATE-----[[:space:]]+[A-Za-z0-9+/=[:space:]]+-----END CERTIFICATE-----[[:space:]]*$'
+'@
+                $parts = $response -csplit '\|', 3
+                if ($parts.Count -ne 3 -or $parts[0] -cne $production -or $parts[1] -cne [string]$PostgresMajor) {
+                    throw [P1PreflightException]::new('PG_CA_SOURCE_OR_FILE_UNVERIFIED')
+                }
+                $pem = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($parts[2]))
+                if ($pem.Length -gt 65536) { throw [P1PreflightException]::new('PG_CA_SINGLE_PEM_REQUIRED') }
+                Confirm-ApprovedCa $pem
+                New-Item -ItemType Directory -Path $temp | Out-Null
+                $PostgresRootCertificate = Join-Path $temp 'verified-ca.pem'
+                [IO.File]::WriteAllText($PostgresRootCertificate, $pem)
+            } elseif ($PostgresRootCertificate -cne 'system') {
+                Confirm-ApprovedCa ([IO.File]::ReadAllText($PostgresRootCertificate))
+            } else {
+                throw [P1PreflightException]::new('PG_CA_SOURCE_REQUIRED')
+            }
+        }
         $sourceConnection = Get-PgConnection $pg['DATABASE_PUBLIC_URL'] $ExpectedDatabaseName
         if ($Cloud) {
             $credential = Get-PgConnection $env:P1_PRODUCTION_READONLY_URL $ExpectedDatabaseName

@@ -47,6 +47,16 @@ case "$1" in
       *) exit 3 ;;
     esac ;;
   ssh)
+    if [[ "$7" == ProdPg ]]; then
+      [[ "$5" == production && "${14}" == p1-production-probe ]]
+      [[ "${13}" == *"/var/run/postgresql"* && "${16}" == railway ]]
+      if [[ "${17}" == *ssl_ca_file* ]]; then
+        echo "7673220878021664822|$PRZEMAI_FIXTURE_MAJOR|$PRZEMAI_FIXTURE_APPROVED_CA"
+      else
+        echo "7673220878021664822|$PRZEMAI_FIXTURE_MAJOR"
+      fi
+      exit
+    fi
     [[ "$3" == 8b898b94-7bca-4a34-af28-8f114d776825 && "$5" == staging && "$7" == StagePg ]]
     [[ "$8" == --identity-file && -f "$9" && "${10}" == -- ]]
     [[ -z ${RAILWAY_TOKEN:-} && -z ${P1_PRODUCTION_READONLY_URL:-} ]]
@@ -183,6 +193,24 @@ for diagnostic_case in "${diagnostic_cases[@]}"; do
   ! grep -Eq 'fixtureNeverPrint|UNEXPECTEDUPPERCASESECRET' "$sandbox/diagnostic-denied"
 done
 echo 'Diagnostic distinguishes certificate, hostname, DNS, network and authentication without emitting provider output'
+if [[ "$PRZEMAI_FIXTURE_MAJOR" == 18 ]]; then
+  openssl req -new -newkey rsa:2048 -x509 -nodes -days 1 -subj /CN=P1-test-CA \
+    -addext 'basicConstraints=critical,CA:TRUE' -out "$sandbox/ca.pem" -keyout "$sandbox/ca.key" 2>/dev/null
+  export PRZEMAI_FIXTURE_APPROVED_CA
+  PRZEMAI_FIXTURE_APPROVED_CA=$(base64 -w0 "$sandbox/ca.pem")
+  fingerprint=$(openssl x509 -in "$sandbox/ca.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :)
+  ssh_args=(-ProductionSshIdentityFile "$sandbox/registered-ssh-key")
+  pwsh "${diagnostic[@]}" "${ssh_args[@]}" -ApprovedCaSha256 "$fingerprint" > "$sandbox/ca-pass"
+  grep -q '"tls":"verify-full"' "$sandbox/ca-pass"
+  if pwsh "${diagnostic[@]}" "${ssh_args[@]}" -ApprovedCaSha256 "$(printf '%064d' 0)" > "$sandbox/ca-denied" 2>&1; then
+    echo 'Unapproved CA was accepted' >&2
+    exit 1
+  fi
+  grep -q PG_CA_APPROVED_FINGERPRINT_MISMATCH "$sandbox/ca-denied"
+  pwsh "${diagnostic[@]}" "${ssh_args[@]}" -ProductionSshSocketDiagnostic > "$sandbox/socket-pass"
+  grep -q '"transport":"railway-ssh-unix-socket"' "$sandbox/socket-pass"
+  echo 'Approved CA pin, CA rejection and separate production SSH socket diagnostic passed'
+fi
 if [[ ${1:-} == --guards-only ]]; then exit; fi
 
 docker run -d --name "$PRZEMAI_FIXTURE_CONTAINER" --network none   -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=railway "$fixture_image" >/dev/null

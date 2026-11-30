@@ -108,3 +108,19 @@ Do odtworzenia błędu klienta PostgreSQL bez dumpu uruchom z aktualnego checkou
 Tryb odczytuje bieżące powiązanie aplikacji i pobiera parametry wyłącznie z zatwierdzonego endpointu Railway. Sprawdza wersję `psql`, przekazuje parametry w środowisku procesu, weryfikuje nazwę hosta przez `verify-full` i potwierdza TLS w `pg_stat_ssl`. Zapytanie wymaga trybu tylko do odczytu oraz potwierdza identyfikator klastra i główną wersję serwera. Tryb kończy pracę po jednym zapytaniu. Możesz użyć istniejącego zaufanego pliku CA PEM przekazanego przez operatora certyfikacji. Pozostaw `system`, jeśli magazyn systemowy już ufa wystawcy.
 
 Wynik błędu zawiera wyłącznie kod klasy, etap, linię i typ wyjątku. Kody `PG_TLS_HOSTNAME_MISMATCH`, `PG_TLS_CA_UNAVAILABLE`, `PG_TLS_CERTIFICATE_UNTRUSTED`, `PG_TLS_NEGOTIATION_FAILED`, `PG_DNS_FAILED`, `PG_CONNECTION_FAILED` oraz `PG_AUTHENTICATION_FAILED` rozdzielają najczęstsze przyczyny starego `COMMAND_FAILED_2`. Wynik `PASS` potwierdza tylko połączenie. Pełna próba i pozostałe bramki P1 nadal obowiązują.
+
+### Niezależne zaufanie do CA i sonda SSH produkcji
+
+Odcisk SHA-256 **certyfikatu CA w DER** uzyskaj od administratora PKI albo z istniejącego zatwierdzonego rejestru certyfikatów przez niezależny, uwierzytelniony kanał. Odcisk z tego samego odczytu SSH ani certyfikat podany przez niezaufany endpoint nie ustanawiają zaufania. Polecenie używa istniejącego klucza dostępu do usługi i OpenSSH skonfigurowanego z weryfikacją zaufanego klucza hosta Railway.
+
+```powershell
+& ./scripts/Invoke-RailwayP1.ps1 -DiagnoseProductionConnection -PostgresMajor 18 -ProductionDatabaseProjectId (Read-Host 'UUID projektu respectful-light') -ProductionDatabaseService Postgres -ProductionSshIdentityFile (Read-Host 'Ścieżka istniejącego klucza SSH Railway') -ApprovedCaSha256 ((Read-Host 'Niezależnie zatwierdzony odcisk SHA-256 CA') -replace '[:\s]', '')
+```
+
+Skrypt odczytuje wyłącznie pojedynczy PEM z ustawienia PostgreSQL `ssl_ca_file` przez lokalne gniazdo Unix, potwierdza klaster i wersję oraz sprawdza odcisk, ważność i rozszerzenie CA. Następnie klient PostgreSQL sprawdza łańcuch i nazwę faktycznego publicznego endpointu przez `verify-full`. Plik tymczasowy jest usuwany. Ustawienie `ssl_ca_file` może być puste albo wskazywać CA do uwierzytelniania klientów. Gdy nie wskazuje zatwierdzonego CA wystawcy serwera, użyj PEM z zatwierdzonego źródła i podaj `-PostgresRootCertificate` wraz z `-ApprovedCaSha256`. Kody `PG_TLS_HOSTNAME_MISMATCH` i `PG_TLS_CERTIFICATE_UNTRUSTED` pozwalają rozdzielić nazwę hosta i łańcuch.
+
+Jeżeli publiczny endpoint nie spełnia `verify-full`, w powyższym poleceniu zastąp `-ApprovedCaSha256` wraz z jego wartością przełącznikiem `-ProductionSshSocketDiagnostic`. Sonda łączy się wyłącznie przez autoryzowany SSH i lokalne gniazdo Unix, sprawdza identyfikator produkcji, rozłączność z oczekiwanym stagingiem, wersję i tryb tylko do odczytu. Jej wynik dotyczy tożsamości źródła.
+
+Pełna próba alternatywna wymaga zatwierdzonego przez operatora strumieniowania `pg_dump`¹ przez ten sam uwierzytelniony SSH do `pg_restore` w nowym lokalnym klastrze bez sieci, portów i trwałych wolumenów. Przed dumpem potwierdź powiązania usług, osobny identyfikator stagingu i kopii oraz zapisane reguły kolejki. Wymagaj sesji źródłowej tylko do odczytu, zgodności PostgreSQL 18 i potwierdzenia tożsamości źródła przed i po eksporcie. Przekazuj stdout binarnie bez TTY i sprawdź kody zakończenia obu procesów. Na kopii wykonaj `restore-before`, migracje i `restore-after` z wyłączonymi integracjami oraz usuń kopię po kontroli. Ścieżka pełnego dumpu przez SSH wymaga osobnego uruchomienia i poświadczenia operatora. Sonda SSH sama nie wystawia raportu próby migracji.
+
+¹ Przekazuj surowe bajty archiwum. Windows PowerShell, dekodowanie tekstu i przekierowania tekstowe mogą zmienić archiwum.

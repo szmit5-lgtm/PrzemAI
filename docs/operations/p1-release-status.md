@@ -20,6 +20,8 @@ Ostatnia weryfikacja odnośników Git, 30 listopada 2026. [Procedura wydania](ra
 
 ## Stan zgłoszony przez właściciela
 
+- Sonda `psql` dla produkcyjnego `respectful-light / Postgres` zgłosiła `PG_TLS_CERTIFICATE_UNTRUSTED`. Dodano weryfikację niezależnie zatwierdzonego CA oraz odczytową sondę tożsamości przez SSH. Dopasowanie nazwy publicznej i łańcucha certyfikatów w rzeczywistym środowisku nadal wymaga wyniku. [Procedura CA i SSH](railway-p1-candidate.md#niezależne-zaufanie-do-ca-i-sonda-ssh-produkcji)
+
 - Właściciel potwierdził `SSH_OK` na `Postgres-Vycl` z istniejącym kluczem. Kolejna próba zatrzymała się wcześniej, na połączeniu `psql` do produkcji w fazie `source-identities`. Kod zakończenia 2 nie wskazuje samodzielnie przyczyny. Dodano krótki tryb odczytowy z klasyfikacją TLS, DNS, sieci i uwierzytelnienia. [Polecenie diagnostyczne](railway-p1-candidate.md#diagnostyka-połączenia-produkcyjnego)
 
 - Właściciel potwierdził źródło produkcyjne `respectful-light / Postgres`, dostęp do pięciu usług w swoim środowisku oraz brak `DATABASE_PUBLIC_URL` w `Postgres-Vycl`. W lokalnej próbie kod `85bd928` zatrzymał się na odczycie brakującej zmiennej. Zmiana obsługuje to przez prywatny odczyt identyfikatora po SSH. Rzeczywisty przebieg po poprawce nadal wymaga wyniku PASS. [Polecenie uruchomienia](railway-p1-candidate.md#staging-bez-publicznego-endpointu)
