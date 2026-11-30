@@ -3,6 +3,9 @@ set -euo pipefail
 
 # Railway and production identifiers are simulated. PostgreSQL and Prisma are real.
 sandbox=$(mktemp -d)
+export PRZEMAI_FIXTURE_MAJOR="${PRZEMAI_FIXTURE_MAJOR:-16}"
+export PRZEMAI_FIXTURE_CROSS_PROJECT="${PRZEMAI_FIXTURE_CROSS_PROJECT:-}"
+fixture_image="postgres:$PRZEMAI_FIXTURE_MAJOR-bookworm"
 export PRZEMAI_FIXTURE_CONTAINER="przemai-p1-source-$(basename "$sandbox" | tr -cd '[:alnum:]')"
 cleanup() {
   docker rm -f -v "$PRZEMAI_FIXTURE_CONTAINER" >/dev/null 2>&1 || true
@@ -19,7 +22,17 @@ case "$1" in
   variables)
     if [[ -n ${RAILWAY_TOKEN:-} ]]; then
       [[ -z ${P1_RAILWAY_PRODUCTION_TOKEN:-} && -z ${P1_PRODUCTION_READONLY_URL:-} ]]
-      [[ "$RAILWAY_TOKEN" == "test-$4-token" ]]
+      if [[ "$8" == 11111111-1111-4111-8111-111111111111 ]]; then
+        [[ "$6" == ProdPg && "$RAILWAY_TOKEN" == test-db-token ]]
+      else
+        [[ "$RAILWAY_TOKEN" == "test-$4-token" ]]
+      fi
+    fi
+    if [[ -n $PRZEMAI_FIXTURE_CROSS_PROJECT && "$6" =~ ^(PrzemAI|ProdWorker)$ ]]; then
+      data='{"DATABASE_URL":"postgresql://postgres:x@synthetic-prod.invalid:5432/railway","WHATSAPP_APP_SECRET":"fixtureNeverPrint","WHATSAPP_VERIFY_TOKEN":"fixtureNeverPrint","WHATSAPP_ORGANIZATION_ID":"dekonica-test","WHATSAPP_PHONE_NUMBER_ID":"123456"}'
+      if [[ -n ${PRZEMAI_FIXTURE_WRONG_ENDPOINT:-} ]]; then data="${data/synthetic-prod.invalid/wrong.invalid}"; fi
+      echo "$data"
+      exit
     fi
     case "$6" in
       PrzemAI) echo '{"DATABASE_URL":"postgresql://postgres:x@prod.railway.internal:5432/railway","WHATSAPP_APP_SECRET":"fixtureNeverPrint","WHATSAPP_VERIFY_TOKEN":"fixtureNeverPrint","WHATSAPP_ORGANIZATION_ID":"dekonica-test","WHATSAPP_PHONE_NUMBER_ID":"123456"}' ;;
@@ -48,7 +61,7 @@ MOCK
 cat > "$sandbox/bin/pg_dump" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-if [[ "$1" == --version ]]; then echo "pg_dump (PostgreSQL) 16.0"; exit; fi
+if [[ "$1" == --version ]]; then echo "pg_dump (PostgreSQL) $PRZEMAI_FIXTURE_MAJOR.0"; exit; fi
 [[ "$PGHOST" == synthetic-prod.invalid && "$PGSSLMODE" == verify-full ]]
 [[ "$PGOPTIONS" == *default_transaction_read_only=on* ]]
 exec docker exec "$PRZEMAI_FIXTURE_CONTAINER" pg_dump -U postgres -d railway "$@"
@@ -58,7 +71,20 @@ export PATH="$sandbox/bin:$PATH"
 
 arguments=(-NoProfile -File scripts/Invoke-RailwayP1.ps1 -ProductionDatabaseService ProdPg
   -ProductionWorkerService ProdWorker -StagingDatabaseService StagePg -StagingApiService StageApi
-  -StagingWorkerService StageWorker -ExpectedWhatsAppPhoneNumberId 123456 -TimeoutSeconds 240)
+  -ExpectedWhatsAppPhoneNumberId 123456 -TimeoutSeconds 240)
+if [[ "$PRZEMAI_FIXTURE_MAJOR" == 18 ]]; then
+  fixture_image=postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+  arguments+=(-PostgresMajor 18 -PostgresImage "$fixture_image")
+fi
+if [[ -n "$PRZEMAI_FIXTURE_CROSS_PROJECT" ]]; then
+  arguments+=(-ProductionDatabaseProjectId 11111111-1111-4111-8111-111111111111)
+  export P1_RAILWAY_PRODUCTION_DB_TOKEN=test-db-token
+  if PRZEMAI_FIXTURE_WRONG_ENDPOINT=1 pwsh "${arguments[@]}" > "$sandbox/wrong-endpoint" 2>&1; then
+    echo 'Unexpected successful binding against another database endpoint' >&2
+    exit 1
+  fi
+  grep -q APPLICATION_DATABASE_BINDING_MISMATCH "$sandbox/wrong-endpoint"
+fi
 
 if PRZEMAI_FIXTURE_PROD_ID=7708100274115854395 pwsh "${arguments[@]}" > "$sandbox/denied" 2>&1; then
   echo 'Unexpected success against incorrect source cluster' >&2
@@ -84,7 +110,7 @@ grep -q CLOUD_DATABASE_ROLE_TOO_PRIVILEGED "$sandbox/cloud-denied"
 echo 'Cloud credentials scoped to their child processes and privileged PostgreSQL role rejected'
 if [[ ${1:-} == --guards-only ]]; then exit; fi
 
-docker run -d --name "$PRZEMAI_FIXTURE_CONTAINER" --network none   -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=railway postgres:16-bookworm >/dev/null
+docker run -d --name "$PRZEMAI_FIXTURE_CONTAINER" --network none   -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=railway "$fixture_image" >/dev/null
 for attempt in {1..30}; do
   if docker exec "$PRZEMAI_FIXTURE_CONTAINER" pg_isready -h 127.0.0.1 >/dev/null 2>&1; then break; fi
   sleep 1

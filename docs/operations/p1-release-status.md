@@ -5,8 +5,13 @@ Ostatnia weryfikacja odnośników Git, 30 listopada 2026. [Procedura wydania](ra
 ## Potwierdzone technicznie
 
 - Zatwierdzony kod wdrożenia to `fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3`. Testy, migracje oraz rollback na syntetycznym PostgreSQL zostały zakończone dla tego SHA. [CI backendu](https://github.com/szmit5-lgtm/PrzemAI/actions/runs/46385059399) · [CI WWW](https://github.com/szmit5-lgtm/PrzemAI/actions/runs/46385059222)
-- [PR #114](https://github.com/szmit5-lgtm/PrzemAI/pull/114) przy SHA `820740d03b3e0c931da29e66340fc6d539db6638` dodaje jeden workflow. Workflow działa ręcznie z `main` i pobiera dokładnie zatwierdzony SHA. `main` nadal wskazuje `62e2bc726f5081728c95a16357be573a578f5fa9`.
+- [PR #114](https://github.com/szmit5-lgtm/PrzemAI/pull/114) dodaje jeden workflow. Workflow działa ręcznie z `main` i pobiera dokładnie zatwierdzony SHA. `main` nadal wskazuje `62e2bc726f5081728c95a16357be573a578f5fa9`.
 - GitHub wylistował artefakt rollbacku `15359438722` w zakończonym teście. Próba pobrania bez dostępu zwróciła HTTP 404. Suma pakietu GitHub i suma archiwum obrazu są odrębnymi kontrolami. [Artefakty CI](https://github.com/szmit5-lgtm/PrzemAI/actions/runs/46385059399#artifacts)
+
+## Zmiana operacyjna
+
+- Automatyzacja obsługuje klienta i izolowany klaster PostgreSQL 18, jawne zakresy osobnych projektów baz i staging bez dedykowanego workera. PR #114 przypina zatwierdzony kod aplikacji oraz osobny commit skryptu kontrolnego. Testy z syntetycznym PostgreSQL pozostają odrębnym dowodem od odczytu rzeczywistej konfiguracji.
+- Według ostatnich zapisów produkcyjne WWW w Vercel śledzi `main`. Potencjalna baza w `respectful-light` wymaga potwierdzenia powiązania `DATABASE_URL`. [Obserwacje infrastruktury](railway-p1-candidate.md#zaobserwowane-konfiguracje-30112026)
 
 ## Stan zgłoszony przez właściciela
 

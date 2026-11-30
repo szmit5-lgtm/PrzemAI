@@ -31,7 +31,7 @@ Użytkownik zarządza swoją zgodą w panelu spółki w sekcji **Automatyczne od
 
 ## Automatyczna próba z Windows
 
-Uruchom [Invoke-RailwayP1.ps1](../../scripts/Invoke-RailwayP1.ps1) z katalogu repozytorium. Potrzebujesz PowerShell 7.4+, Git, samodzielnego `railway.exe` z istniejącą sesją `railway login`, klienta PostgreSQL 16 (`psql.exe` i `pg_dump.exe`) oraz lokalnego Docker Desktop w trybie kontenerów Linux. Klient PostgreSQL musi obsługiwać `sslrootcert=system`. Użyj zaufanego hosta operatorskiego z zaszyfrowanym dyskiem, w tym magazynem Docker Desktop i pamięcią wymiany. Skrypt używa projektu `8b898b94-7bca-4a34-af28-8f114d776825` i jawnie wskazuje środowisko dla każdego odczytu.
+Uruchom [Invoke-RailwayP1.ps1](../../scripts/Invoke-RailwayP1.ps1) z katalogu repozytorium. Potrzebujesz PowerShell 7.4+, Git, samodzielnego `railway.exe` z istniejącą sesją `railway login`, klienta PostgreSQL zgodnego z główną wersją źródła (16 lub 18, `psql.exe` i `pg_dump.exe`) oraz lokalnego Docker Desktop w trybie kontenerów Linux. Klient PostgreSQL musi obsługiwać `sslrootcert=system`. Użyj zaufanego hosta operatorskiego z zaszyfrowanym dyskiem, w tym magazynem Docker Desktop i pamięcią wymiany. Skrypt używa projektu `8b898b94-7bca-4a34-af28-8f114d776825` i jawnie wskazuje środowisko dla każdego odczytu.
 
 Raz ustal nazwy lub identyfikatory zgodnych usług w Railway. Oczekiwany identyfikator telefonu weź z zatwierdzonego powiązania Dekoniki. Dla kolejnych kandydatów pobierz commit do repozytorium i podaj jego pełny SHA w `Candidate`. Pozostałe argumenty możesz pozostawić w lokalnym profilu operatorskim.
 
@@ -42,7 +42,6 @@ $release = @{
   ProductionWorkerService        = '<worker produkcji>'
   StagingDatabaseService         = '<usługa PostgreSQL stagingu>'
   StagingApiService              = '<API stagingu>'
-  StagingWorkerService           = '<worker stagingu>'
   ExpectedWhatsAppPhoneNumberId   = '<zatwierdzony numeryczny ID telefonu>'
   ExpectedDatabaseName           = 'railway'
   ReceiptPath                    = '.\przemai-p1-preflight.json'
@@ -69,7 +68,9 @@ Raport PASS jest dowodem próby dla wskazanego SHA i jest wejściem do osobno za
 - Vercel `przem-ai` ma `Production / Branch Tracking = main`. Merge do `main` może uruchomić produkcyjne wdrożenie. Właściciel zgłosił wyłączenie **Auto-assign Custom Production Domains**, ale nie jest to dowód, że nowe wdrożenie nie dotknie ruchu/aliasów; nie opieraj na tym bezpieczeństwa merge.
 - Właściciel utworzył w GitHub środowisko `railway-p1-rehearsal`, przypisał recenzenta `szmit5-lgtm`, ograniczył je do `main` i wyłączył bypass administratorów (według zrzutów ekranu). `Prevent self-review` pozostawiono **odznaczone**: nie ma niezależnego recenzenta. Zanim przyznasz workflow dostęp do produkcyjnych poświadczeń, wymagaj dodatkowego niezależnego przeglądu kodu, konfiguracji i zakresu operacji. Nie deklaruj kontroli dwuosobowej.
 - Właściciel potwierdził zapisanie w GitHub environment sekretów `P1_RAILWAY_STAGING_TOKEN` i `P1_RAILWAY_PRODUCTION_TOKEN`. Nie odczytano ani nie przetestowano ich wartości; ich obecność, ważność i uprawnienia są niezweryfikowane. Nie wklejaj sekretów do raportów.
-- Klient `pg_dump` powinien być zgodny z wersją serwera PostgreSQL 18: workflow PR #114 nadal instaluje `postgresql-client-16`; przed uruchomieniem próby zweryfikuj wymagania skryptu i napraw tę niezgodność w istniejącym PR, bez osłabiania TLS i izolacji.
+- Próba sprawdza zgodność głównej wersji klienta, źródła i kontenera kopii. Dla PostgreSQL 18 PR #114 dostarcza klienta 18 i przypięty obraz `postgres:18-bookworm`. Kopia PostgreSQL 18 działa w tmpfs pod `/var/lib/postgresql`.
+- Przy bazie w osobnym projekcie ustaw UUID jej projektu i środowisko w `P1_PRODUCTION_DB_PROJECT_ID` i `P1_PRODUCTION_DB_ENVIRONMENT`. Użyj zatwierdzonego tokenu zakresu tej bazy w `P1_RAILWAY_PRODUCTION_DB_TOKEN`. Staging ma analogiczne opcje `P1_STAGING_DB_PROJECT_ID`, `P1_STAGING_DB_ENVIRONMENT` i `P1_RAILWAY_STAGING_DB_TOKEN` w razie rozdzielenia. W projekcie i środowisku aplikacji skrypt potwierdza prywatny adres bazy. Między zakresami wymaga zgodności z publicznym endpointem wskazanej usługi i weryfikuje oczekiwany identyfikator klastra przez TLS z kontem odczytowym.
+- Staging zgłoszono jako środowisko bez osobnego workera. Pozostaw `P1_STAGING_WORKER` puste. Jeśli osobny worker zostanie dodany, skonfiguruj tę zmienną, aby objąć go kontrolą powiązania.
 - Artefakt rollbacku GitHub Actions `15359438722` został wylistowany z digestem SHA-256 `6cdda4f3bdec3231788a9c204eed111bd37b0ed12ed5b1420ef4391d42d9f1c6`, wygasa 01.12.2026 08:53 UTC. Digest API jest metadanymi; nie zastępuje weryfikacji faktycznie pobranych bajtów i wewnętrznego pliku `.sha256` na zaufanym runnerze.
 
 ### Bezpieczna kolejność

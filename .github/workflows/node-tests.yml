@@ -103,7 +103,7 @@ jobs:
         run: |
           set -o pipefail
           log=$(mktemp)
-          if ! bash scripts/testRailwayP1PowerShell.sh 2>&1 | tee "$log"; then
+          if ! PRZEMAI_FIXTURE_MAJOR=18 PRZEMAI_FIXTURE_CROSS_PROJECT=1 bash scripts/testRailwayP1PowerShell.sh 2>&1 | tee "$log"; then
             details=$(tail -15 "$log")
             details=${details//%/%25}
             details=${details//$'\r'/%0D}

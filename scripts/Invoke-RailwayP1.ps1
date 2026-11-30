@@ -10,7 +10,11 @@ param(
     [string]$ProductionApiService = 'PrzemAI',
     [Parameter(Mandatory)][string]$ProductionWorkerService,
     [Parameter(Mandatory)][string]$StagingApiService,
-    [Parameter(Mandatory)][string]$StagingWorkerService,
+    [string]$StagingWorkerService,
+    [ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$ProductionDatabaseProjectId = '8b898b94-7bca-4a34-af28-8f114d776825',
+    [string]$ProductionDatabaseEnvironment = 'production',
+    [ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$StagingDatabaseProjectId = '8b898b94-7bca-4a34-af28-8f114d776825',
+    [string]$StagingDatabaseEnvironment,
     [string]$StagingEnvironment = 'staging',
     [ValidateSet(16,18)][int]$PostgresMajor = 16,
     [ValidatePattern('^postgres:(16|18)-bookworm@sha256:[0-9a-f]{64}$')]
@@ -27,6 +31,7 @@ $ErrorActionPreference = 'Stop'
 $project = '8b898b94-7bca-4a34-af28-8f114d776825'
 $production = '7673220878021664822'
 $staging = '7708100274115854395'
+if (!$StagingDatabaseEnvironment) { $StagingDatabaseEnvironment = $StagingEnvironment }
 $repo = Split-Path -Parent $PSScriptRoot
 $runId = [guid]::NewGuid().ToString('N')
 $container = "przemai-p1-pg-$runId"
@@ -71,24 +76,27 @@ function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @
     }
 }
 
-function Get-RailwayVariables($EnvironmentName, $Service) {
-    # Variable values are consumed in memory and never passed on the command line.
+function Get-RailwayVariables($ProjectId, $EnvironmentName, $Service, $Token) {
     $auth = @{}
     if ($Cloud) {
-        $auth.RAILWAY_TOKEN = if ($EnvironmentName -ceq 'production') {
-            $env:P1_RAILWAY_PRODUCTION_TOKEN
-        } else { $env:P1_RAILWAY_STAGING_TOKEN }
+        if (!$Token) { throw 'CLOUD_SCOPED_ACCESS_REQUIRED' }
+        $auth.RAILWAY_TOKEN = $Token
     }
-    $json = Invoke-Tool $railway @('variables', '--json', '--environment', $EnvironmentName, '--service', $Service, '--project', $project) $auth
+    $json = Invoke-Tool $railway @('variables', '--json', '--environment', $EnvironmentName, '--service', $Service, '--project', $ProjectId) $auth
     return $json | ConvertFrom-Json -AsHashtable
 }
 
-function Confirm-DatabaseBinding($Variables, [uri]$ClusterUrl, [string]$ExpectedName) {
+function Confirm-DatabaseBinding($Variables, $Database, [string]$ExpectedName, [bool]$SameScope) {
     $appUrl = [uri]$Variables['DATABASE_URL']
-    if (!$ClusterUrl.Host -or !$ClusterUrl.Host.EndsWith('.railway.internal') -or
-        $appUrl.Host -cne $ClusterUrl.Host -or $appUrl.Port -ne $ClusterUrl.Port -or
-        $appUrl.AbsolutePath -cne $ClusterUrl.AbsolutePath -or
-        [uri]::UnescapeDataString($ClusterUrl.AbsolutePath.TrimStart('/')) -cne $ExpectedName) {
+    if (!$appUrl -or !$appUrl.Host) { throw 'APPLICATION_DATABASE_BINDING_MISMATCH' }
+    $target = if ($appUrl.Host.EndsWith('.railway.internal')) {
+        if (!$SameScope) { throw 'CROSS_SCOPE_PRIVATE_DATABASE_BINDING_UNVERIFIABLE' }
+        [uri]$Database['DATABASE_URL']
+    } else { [uri]$Database['DATABASE_PUBLIC_URL'] }
+    if ($appUrl.Scheme -notin @('postgres', 'postgresql') -or !$target -or !$target.Host -or
+        $appUrl.Host -cne $target.Host -or $appUrl.Port -ne $target.Port -or
+        $appUrl.AbsolutePath -cne $target.AbsolutePath -or
+        [uri]::UnescapeDataString($target.AbsolutePath.TrimStart('/')) -cne $ExpectedName) {
         throw 'APPLICATION_DATABASE_BINDING_MISMATCH'
     }
     if ($Variables['REDIS_URL'] -or $Variables['QUEUE_URL'] -or $Variables['REDIS_PRIVATE_URL']) {
@@ -182,19 +190,30 @@ try {
         $status = Invoke-Tool $railway @('status', '--json', '--project', $project, '--environment', 'production') | ConvertFrom-Json -AsHashtable
         if ($status['id'] -cne $project) { throw 'WRONG_RAILWAY_PROJECT' }
     }
-    $api = Get-RailwayVariables production $ProductionApiService
-    $pg = Get-RailwayVariables production $ProductionDatabaseService
-    $stagePg = Get-RailwayVariables $StagingEnvironment $StagingDatabaseService
+    $sameProduction = $ProductionDatabaseProjectId -ieq $project -and $ProductionDatabaseEnvironment -ieq 'production'
+    $sameStaging = $StagingDatabaseProjectId -ieq $project -and $StagingDatabaseEnvironment -ieq $StagingEnvironment
+    $api = Get-RailwayVariables $project production $ProductionApiService $env:P1_RAILWAY_PRODUCTION_TOKEN
+    $pgToken = if ($sameProduction) { $env:P1_RAILWAY_PRODUCTION_TOKEN } else { $env:P1_RAILWAY_PRODUCTION_DB_TOKEN }
+    $pg = Get-RailwayVariables $ProductionDatabaseProjectId $ProductionDatabaseEnvironment $ProductionDatabaseService $pgToken
+    $stagePgToken = if ($sameStaging) { $env:P1_RAILWAY_STAGING_TOKEN } else { $env:P1_RAILWAY_STAGING_DB_TOKEN }
+    $stagePg = Get-RailwayVariables $StagingDatabaseProjectId $StagingDatabaseEnvironment $StagingDatabaseService $stagePgToken
     if ($api['WHATSAPP_PHONE_NUMBER_ID'] -cne $ExpectedWhatsAppPhoneNumberId -or
         !$api.Contains('WHATSAPP_APP_SECRET') -or $api['WHATSAPP_APP_SECRET'] -ceq '' -or
         !$api.Contains('WHATSAPP_VERIFY_TOKEN') -or $api['WHATSAPP_VERIFY_TOKEN'] -ceq '' -or
         $api['WHATSAPP_ORGANIZATION_ID'] -cnotmatch '^[a-zA-Z0-9_-]{1,128}$' -or
         $api['WHATSAPP_AUTO_REPLY_ENABLED'] -cnotin @($null, '', 'false')) { throw 'WHATSAPP_CONFIGURATION_MISMATCH' }
     $stageName = [uri]::UnescapeDataString(([uri]$stagePg['DATABASE_PUBLIC_URL']).AbsolutePath.TrimStart('/'))
-    Confirm-DatabaseBinding $api ([uri]$pg['DATABASE_URL']) $ExpectedDatabaseName
-    Confirm-DatabaseBinding (Get-RailwayVariables production $ProductionWorkerService) ([uri]$pg['DATABASE_URL']) $ExpectedDatabaseName
-    Confirm-DatabaseBinding (Get-RailwayVariables $StagingEnvironment $StagingApiService) ([uri]$stagePg['DATABASE_URL']) $stageName
-    Confirm-DatabaseBinding (Get-RailwayVariables $StagingEnvironment $StagingWorkerService) ([uri]$stagePg['DATABASE_URL']) $stageName
+    Confirm-DatabaseBinding $api $pg $ExpectedDatabaseName $sameProduction
+    $worker = Get-RailwayVariables $project production $ProductionWorkerService $env:P1_RAILWAY_PRODUCTION_TOKEN
+    Confirm-DatabaseBinding $worker $pg $ExpectedDatabaseName $sameProduction
+    $stageApi = Get-RailwayVariables $project $StagingEnvironment $StagingApiService $env:P1_RAILWAY_STAGING_TOKEN
+    Confirm-DatabaseBinding $stageApi $stagePg $stageName $sameStaging
+    if ($StagingWorkerService) {
+        $stageWorker = Get-RailwayVariables $project $StagingEnvironment $StagingWorkerService $env:P1_RAILWAY_STAGING_TOKEN
+        Confirm-DatabaseBinding $stageWorker $stagePg $stageName $sameStaging
+        Remove-Variable stageWorker
+    }
+    Remove-Variable worker, stageApi, pgToken, stagePgToken
     $sourceConnection = Get-PgConnection $pg['DATABASE_PUBLIC_URL'] $ExpectedDatabaseName
     $stageConnection = Get-PgConnection $stagePg['DATABASE_PUBLIC_URL'] $stageName
     if ($Cloud) {
@@ -286,6 +305,9 @@ USER node
         }
     }
     if ($restore -cnotmatch '^[0-9]{15,22}$' -or $restore -in @($production, $staging)) { throw 'RESTORE_CLUSTER_MISMATCH' }
+    $restoreMajor = Invoke-Tool $docker @('exec', $container, 'psql', '-X', '-At', '-U', 'postgres',
+        '-d', 'postgres', '-c', "SELECT current_setting('server_version_num')::int / 10000")
+    if ($restoreMajor -cne [string]$PostgresMajor) { throw 'RESTORE_POSTGRES_MAJOR_MISMATCH' }
     $null = Invoke-Tool $docker @('exec', $container, 'createdb', '-U', 'postgres', $database)
     $phase = 'copy-production'
     Copy-Database $sourceConnection
