@@ -91,7 +91,16 @@ test("ledger comparison reports CRLF and preflight accepts only equivalent line 
   assert.deepEqual(result.differences, [{ migration: name, candidateMatch: "CRLF", recordedMatch: "CRLF", historyMatch: null }]);
   assert.equal(result.unknown, 1);
   const { checkMigrations } = require("../scripts/preflightP1");
-  const check = value => checkMigrations({ $queryRaw: async () => [{ name, checksum: value, finished: true }] }, "before");
+  const files = execFileSync("git", ["ls-tree", "-r", "--name-only", production, "prisma/migrations/"], { encoding: "utf8" })
+    .trim().split("\n").filter(file => file.endsWith("/migration.sql"));
+  const baseline = files.map(file => ({
+    name: file.split("/")[2],
+    checksum: createHash("sha256").update(execFileSync("git", ["show", production + ":" + file])).digest("hex"),
+    finished: true
+  }));
+  const check = value => checkMigrations({
+    $queryRaw: async () => baseline.map(row => row.name === name ? { ...row, checksum: value } : row)
+  }, "before");
   const lf = createHash("sha256").update(bytes).digest("hex");
   assert.deepEqual(await check(checksum), await check(lf));
   const changedSql = createHash("sha256").update(crlf + "SELECT 1;\r\n").digest("hex");
