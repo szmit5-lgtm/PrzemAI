@@ -34,14 +34,17 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$P1_REHEARSAL_CODE" ]]
           git cat-file -e "$P1_CANDIDATE^{commit}"
           git merge-base --is-ancestor "$P1_CANDIDATE" HEAD
-          keydir=$(mktemp -d "$RUNNER_TEMP/railway-pgdg.XXXXXX")
-          curl --fail --silent --show-error --location --max-time 30 \
-            https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$keydir/pgdg.asc"
-          fingerprint=$(gpg --batch --homedir "$keydir" --with-colons --show-keys "$keydir/pgdg.asc" | awk -F: '$1=="fpr"{print $10; exit}')
-          [[ "$fingerprint" == B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ]]
-          sudo install -m 0644 "$keydir/pgdg.asc" /usr/share/keyrings/przemai-pgdg.asc
-          printf '%s\n' 'deb [signed-by=/usr/share/keyrings/przemai-pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/przemai-pgdg.list >/dev/null
           sudo apt-get update -qq
+          if ! apt-cache show postgresql-client-18 >/dev/null 2>&1; then
+            keydir=$(mktemp -d "$RUNNER_TEMP/railway-pgdg.XXXXXX")
+            curl --fail --silent --show-error --location --max-time 30 \
+              https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$keydir/pgdg.asc"
+            fingerprint=$(gpg --batch --homedir "$keydir" --with-colons --show-keys "$keydir/pgdg.asc" | awk -F: '$1=="fpr"{print $10; exit}')
+            [[ "$fingerprint" == B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ]]
+            sudo install -m 0644 "$keydir/pgdg.asc" /usr/share/keyrings/przemai-pgdg.asc
+            printf '%s\n' 'deb [signed-by=/usr/share/keyrings/przemai-pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/przemai-pgdg.list >/dev/null
+            sudo apt-get update -qq
+          fi
           sudo apt-get install -y --no-install-recommends postgresql-client-18
           tools=$(mktemp -d "$RUNNER_TEMP/railway-p1-tools.XXXXXX")
           curl --fail --silent --show-error --location --max-time 60 \
