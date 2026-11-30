@@ -1,0 +1,89 @@
+name: Railway P1 production-copy rehearsal
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Full SHA already approved for rehearsal
+        required: true
+        default: 'fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: railway-p1-production-copy
+  cancel-in-progress: false
+
+jobs:
+  rehearse:
+    if: github.ref == 'refs/heads/main'
+    environment: railway-p1-rehearsal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify candidate and prepare tools
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$CANDIDATE^{commit}"
+          git checkout --detach "$CANDIDATE"
+          git merge-base --is-ancestor 2eabd1abf537fb27fdbf9fbf83f0bbe4d4f23eaf "$CANDIDATE"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-client-16
+          tools=$(mktemp -d "$RUNNER_TEMP/railway-p1-tools.XXXXXX")
+          curl --fail --silent --show-error --location --max-time 60 \
+            https://github.com/railwayapp/cli/releases/download/v5.77.0/railway-v5.77.0-x86_64-unknown-linux-musl.tar.gz \
+            -o "$tools/railway.tar.gz"
+          echo "65d52da2650171a3bf0c752e3eb6f533a948b0aaf7475f48f1cb26c8c6c5fed9  $tools/railway.tar.gz" | sha256sum --check
+          tar -xzf "$tools/railway.tar.gz" -C "$tools" railway
+          chmod +x "$tools/railway"
+          printf '%s\n' /usr/lib/postgresql/16/bin "$tools" >> "$GITHUB_PATH"
+      - name: Rehearse with protected Railway access
+        shell: pwsh
+        env:
+          P1_CANDIDATE: ${{ inputs.candidate }}
+          P1_RAILWAY_PRODUCTION_TOKEN: ${{ secrets.P1_RAILWAY_PRODUCTION_TOKEN }}
+          P1_RAILWAY_STAGING_TOKEN: ${{ secrets.P1_RAILWAY_STAGING_TOKEN }}
+          P1_PRODUCTION_READONLY_URL: ${{ secrets.P1_PRODUCTION_READONLY_URL }}
+          P1_STAGING_READONLY_URL: ${{ secrets.P1_STAGING_READONLY_URL }}
+          P1_PRODUCTION_DB_SERVICE: ${{ vars.P1_PRODUCTION_DB_SERVICE }}
+          P1_PRODUCTION_WORKER: ${{ vars.P1_PRODUCTION_WORKER }}
+          P1_PRODUCTION_API: ${{ vars.P1_PRODUCTION_API }}
+          P1_STAGING_DB_SERVICE: ${{ vars.P1_STAGING_DB_SERVICE }}
+          P1_STAGING_WORKER: ${{ vars.P1_STAGING_WORKER }}
+          P1_STAGING_API: ${{ vars.P1_STAGING_API }}
+          P1_STAGING_ENVIRONMENT: ${{ vars.P1_STAGING_ENVIRONMENT }}
+          P1_DATABASE_NAME: ${{ vars.P1_DATABASE_NAME }}
+          P1_WHATSAPP_PHONE_ID: ${{ vars.P1_WHATSAPP_PHONE_ID }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $settings = @{
+            Candidate = $env:P1_CANDIDATE
+            ProductionDatabaseService = $env:P1_PRODUCTION_DB_SERVICE
+            ProductionWorkerService = $env:P1_PRODUCTION_WORKER
+            StagingDatabaseService = $env:P1_STAGING_DB_SERVICE
+            StagingWorkerService = $env:P1_STAGING_WORKER
+            StagingApiService = $env:P1_STAGING_API
+            ExpectedWhatsAppPhoneNumberId = $env:P1_WHATSAPP_PHONE_ID
+            TimeoutSeconds = 1500
+            Cloud = $true
+            ReceiptPath = Join-Path $env:RUNNER_TEMP 'p1-receipt.json'
+          }
+          if ($env:P1_PRODUCTION_API) { $settings.ProductionApiService = $env:P1_PRODUCTION_API }
+          if ($env:P1_STAGING_ENVIRONMENT) { $settings.StagingEnvironment = $env:P1_STAGING_ENVIRONMENT }
+          if ($env:P1_DATABASE_NAME) { $settings.ExpectedDatabaseName = $env:P1_DATABASE_NAME }
+          if ($settings.Values -contains '') { throw 'P1_MISSING_PROTECTED_ENVIRONMENT_VARIABLE' }
+          $null = & ./scripts/Invoke-RailwayP1.ps1 @settings
+          $report = Get-Content -Raw -LiteralPath $settings.ReceiptPath | ConvertFrom-Json
+          if ($report.result -ne 'PASS' -or $report.candidate -cne $env:P1_CANDIDATE -or $report.productionChanged) {
+            throw 'P1_INVALID_REHEARSAL_RECEIPT'
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "P1 production-copy rehearsal: PASS ($($report.candidate))."
