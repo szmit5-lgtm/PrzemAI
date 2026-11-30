@@ -100,7 +100,10 @@ function safeError(error) {
 }
 
 if (require.main === module) main().catch(error => {
-  console.error("P1_ISOLATION_ERROR " + safeError(error));
+  const code = safeError(error);
+  const names = code === "MIGRATION_LEDGER_CHECKSUM_MISMATCH" && Array.isArray(error.migrations)
+    ? error.migrations.filter(name => /^\d{14}_[a-zA-Z0-9_]{1,100}$/.test(name)).slice(0, 20) : [];
+  console.error("P1_ISOLATION_ERROR " + code + (names.length ? " " + names.join(",") : ""));
   process.exitCode = 1;
 });
 

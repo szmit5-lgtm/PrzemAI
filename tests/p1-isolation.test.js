@@ -75,3 +75,20 @@ test("migration check rejects unknown, altered, unfinished and duplicate ledger 
     await assert.rejects(checkMigrations({ $queryRaw: async () => rows }, "before"), { message: code });
   }
 });
+
+test("ledger comparison distinguishes a CRLF-only difference without accepting it in preflight", async () => {
+  const { matchingBytes, compareLedger } = require("../scripts/compareP1MigrationLedger");
+  const { createHash } = require("node:crypto");
+  const { execFileSync } = require("node:child_process");
+  const candidate = "fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3";
+  const production = "198d58c5b96c3cde83424280443ed62d9be7cb0f";
+  const name = "20261113225000_whatsapp_messages";
+  const bytes = execFileSync("git", ["show", candidate + ":prisma/migrations/" + name + "/migration.sql"]);
+  const crlf = bytes.toString().replace(/\r?\n/g, "\r\n");
+  const checksum = createHash("sha256").update(crlf).digest("hex");
+  assert.equal(matchingBytes(bytes, checksum), "CRLF");
+  const result = compareLedger([{ name, checksum, finished: true }, { name: "private-name", finished: true }], candidate, production);
+  assert.deepEqual(result.differences, [{ migration: name, candidateMatch: "CRLF", recordedMatch: "CRLF", historyMatch: null }]);
+  assert.equal(result.unknown, 1);
+  assert.doesNotMatch(JSON.stringify(result), /private-name/);
+});

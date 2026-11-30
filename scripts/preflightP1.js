@@ -15,12 +15,18 @@ async function checkMigrations(db, phase, dir = path.join(__dirname, "../prisma/
     FROM "_prisma_migrations" WHERE rolled_back_at IS NULL
   `;
   const seen = new Set();
+  const mismatches = [];
   for (const row of applied) {
     if (!row.finished) throw new Error("MIGRATION_LEDGER_UNFINISHED");
     if (seen.has(row.name)) throw new Error("MIGRATION_LEDGER_DUPLICATE");
     if (!manifest.has(row.name)) throw new Error("MIGRATION_LEDGER_UNKNOWN_MIGRATION");
-    if (manifest.get(row.name) !== row.checksum) throw new Error("MIGRATION_LEDGER_CHECKSUM_MISMATCH");
+    if (manifest.get(row.name) !== row.checksum) mismatches.push(row.name);
     seen.add(row.name);
+  }
+  if (mismatches.length) {
+    const error = new Error("MIGRATION_LEDGER_CHECKSUM_MISMATCH");
+    error.migrations = mismatches.filter(name => /^\d{14}_[a-zA-Z0-9_]{1,100}$/.test(name)).sort();
+    throw error;
   }
   if (!seen.has("20261113225000_whatsapp_messages")) throw new Error("PRODUCTION_BASELINE_MISSING");
   const pending = dirs.filter(name => !seen.has(name));

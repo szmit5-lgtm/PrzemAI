@@ -28,6 +28,8 @@ param(
     [Parameter(ParameterSetName = "Rehearsal")][switch]$ProductionSshSource,
     [Parameter(ParameterSetName = "Diagnostic")][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ApprovedCaSha256,
     [Parameter(ParameterSetName = "Diagnostic")][switch]$ProductionSshSocketDiagnostic,
+    [Parameter(ParameterSetName = "Diagnostic")][switch]$DiagnoseMigrationLedger,
+    [ValidatePattern('^[0-9a-f]{40}$')][string]$RecordedProductionCommit = '198d58c5b96c3cde83424280443ed62d9be7cb0f',
     [switch]$Cloud,
     [string]$ReceiptPath
 )
@@ -87,11 +89,17 @@ function Get-PgFailureCode([string]$Stderr) {
     }
 }
 
-function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}, [int]$CommandTimeoutSeconds = $TimeoutSeconds, [switch]$ClassifyPgFailure, [switch]$IsolatedCheck) {
-    $proc = Start-Tool $Command $Arguments $Environment
+function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}, [int]$CommandTimeoutSeconds = $TimeoutSeconds, [switch]$ClassifyPgFailure, [switch]$IsolatedCheck, [string]$InputText) {
+    $hasInput = $PSBoundParameters.ContainsKey('InputText')
+    $proc = Start-Tool $Command $Arguments $Environment -InputStream:$hasInput
     try {
         $out = $proc.StandardOutput.ReadToEndAsync()
         $err = $proc.StandardError.ReadToEndAsync()
+        if ($hasInput) {
+            $inputTask = $proc.StandardInput.WriteAsync($InputText)
+            [void]$inputTask.WaitAsync([TimeSpan]::FromSeconds($CommandTimeoutSeconds)).GetAwaiter().GetResult()
+            $proc.StandardInput.Close()
+        }
         if (!$proc.WaitForExit($CommandTimeoutSeconds * 1000)) { throw [P1PreflightException]::new('PROCESS_TIMEOUT') }
         if ($proc.ExitCode -ne 0) {
             if ($IsolatedCheck) {
@@ -106,6 +114,9 @@ function Invoke-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @
                     'ISOLATION_SCHEMA_INCOMPATIBLE', 'ISOLATION_PRISMA_CONFIGURATION', 'ISOLATION_PRISMA_INITIALIZATION', 'ISOLATION_CHECK_FAILED'
                 )
                 foreach ($line in ($err.GetAwaiter().GetResult() -split '\r?\n')) {
+                    if ($line -cmatch '^P1_ISOLATION_ERROR MIGRATION_LEDGER_CHECKSUM_MISMATCH (\d{14}_[a-zA-Z0-9_]{1,100}(?:,\d{14}_[a-zA-Z0-9_]{1,100}){0,19})$') {
+                        throw [P1PreflightException]::new("MIGRATION_LEDGER_CHECKSUM_MISMATCH migrations=$($Matches[1])")
+                    }
                     if ($line -cmatch '^P1_ISOLATION_ERROR ([A-Z_]+)$' -and $known -ccontains $Matches[1]) {
                         throw [P1PreflightException]::new($Matches[1])
                     }
@@ -410,6 +421,27 @@ try {
     if ($DiagnoseProductionConnection) {
         Confirm-DatabaseBinding $api $pg $ExpectedDatabaseName $sameProduction
         $privateUrl = [uri]$pg['DATABASE_URL']
+        if ($DiagnoseMigrationLedger) {
+            $phase = 'source-ssh-migration-ledger'
+            $ledger = Read-ProductionSsh $privateUrl @'
+SELECT json_build_object('cluster', system_identifier::text, 'rows', COALESCE((
+  SELECT json_agg(row) FROM (
+    SELECT migration_name AS name, checksum, finished_at IS NOT NULL AS finished
+    FROM "_prisma_migrations" WHERE rolled_back_at IS NULL
+    ORDER BY migration_name LIMIT 1001
+  ) AS row
+), '[]'::json))::text
+FROM pg_control_system()
+WHERE inet_server_addr() IS NULL AND current_setting('transaction_read_only') = 'on'
+'@
+            $evidence = $ledger | ConvertFrom-Json
+            if ($evidence.cluster -cne $production -or $production -ceq $staging) {
+                throw [P1PreflightException]::new('PRODUCTION_SSH_CLUSTER_MISMATCH')
+            }
+            $node = (Get-Command node -CommandType Application | Select-Object -First 1).Source
+            $rowsJson = ConvertTo-Json -InputObject @($evidence.rows) -Compress -Depth 3
+            return Invoke-Tool $node @('scripts/compareP1MigrationLedger.js', $Candidate, $RecordedProductionCommit) -InputText $rowsJson
+        }
         if ($ProductionSshSocketDiagnostic) {
             $phase = 'source-ssh-identity-diagnostic'
             $identity = Read-ProductionSsh $privateUrl @'
