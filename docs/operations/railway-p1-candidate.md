@@ -214,3 +214,16 @@ Wcześniej potwierdź okno, izolację ruchu przychodzącego, wyłączenie wysył
 | Worker | Dokładnie jedna replika i prawidłowy komunikat preflight oraz pierwszy cykl. Brak podwójnego pobrania i nieoczekiwanych wywołań integracji. |
 
 Przy błędzie zatrzymaj wznawianie ruchu. Zachowaj wykonane migracje. Przywracaj wyłącznie zweryfikowany obraz f04909be i poprzednie zgodne wdrożenie WWW po potwierdzeniu zabezpieczeń AI, kanałów i kolejki dla rollbacku.
+
+### Odczyt pozostałych dowodów po sprawdzeniu artefaktu
+
+Gdy Test-P1Rollout.ps1 już pozytywnie zweryfikował raport i obraz, użyj poniższego bloku zamiast ponownie pobierać artefakt lub odtwarzać kopię:
+
+    git pull --ff-only origin release/przemai-p1-candidate
+    if ($LASTEXITCODE -eq 0) {
+        pwsh -NoProfile -File .\scripts\Get-P1RolloutEvidence.ps1 -RailwayCli $railwayExe -SshIdentityFile "$HOME\.ssh\id_ed25519"
+    }
+
+Skrypt zwraca jedynie wybrane identyfikatory deploymentów, znane SHA, statusy i wyniki bramek. Staging API jest potwierdzony tylko przy dokładnym SHA i statusie SUCCESS. P1_DB_SOCKET_ONLY oznacza zweryfikowany odczyt produkcyjnej bazy z lokalnego gniazda w usługowym kontenerze Postgres. Do sprawdzenia istniejącego checkoutu migratora na tym kontenerze przekaż jego zatwierdzoną ścieżkę w -MigratorCheckoutPath. Nawet przy dostępnym checkoutcie potwierdź zgodność konfiguracji Prisma z tym samym zaufanym połączeniem przed migracją. Żadne polecenie skryptu nie publikuje obrazu, nie tworzy backupu ani nie zmienia usług.
+
+Trzy dalsze dowody muszą pochodzić z istniejącej konfiguracji operatorskiej: punkt odtworzenia z panelu Backups właściwego wolumenu i udokumentowana ścieżka odzyskania, przetestowana możliwość startu zweryfikowanego obrazu rollbacku w Railway oraz działające staging WWW i worker, jeżeli istnieje tam uzgodniony cel dla workera. Sama obecność SHA w historii Railway nie dowodzi aktualnej dostępności obrazu. Jeżeli nie ma ścieżki bez dodatkowych kosztów, zatrzymaj przełączenie.
