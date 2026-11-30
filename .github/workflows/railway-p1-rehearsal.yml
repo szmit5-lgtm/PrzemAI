@@ -8,7 +8,7 @@ permissions:
 
 env:
   P1_CANDIDATE: fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3
-  P1_REHEARSAL_CODE: 85bd928530bbb541171fa5430a0e6f9119190a17
+  P1_REHEARSAL_CODE: 8f5f6b97e67982dca12b9481c764e72e13ed4df4
   P1_POSTGRES_IMAGE: postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
 
 concurrency:
@@ -66,6 +66,9 @@ jobs:
           P1_STAGING_DB_ENVIRONMENT: ${{ vars.P1_STAGING_DB_ENVIRONMENT }}
           P1_RAILWAY_STAGING_TOKEN: ${{ secrets.P1_RAILWAY_STAGING_TOKEN }}
           P1_PRODUCTION_READONLY_URL: ${{ secrets.P1_PRODUCTION_READONLY_URL }}
+          P1_RAILWAY_STAGING_SSH_API_TOKEN: ${{ secrets.P1_RAILWAY_STAGING_SSH_API_TOKEN }}
+          P1_STAGING_SSH_PRIVATE_KEY: ${{ secrets.P1_STAGING_SSH_PRIVATE_KEY }}
+          P1_STAGING_SSH_KNOWN_HOSTS: ${{ vars.P1_STAGING_SSH_KNOWN_HOSTS }}
           P1_STAGING_READONLY_URL: ${{ secrets.P1_STAGING_READONLY_URL }}
           P1_PRODUCTION_DB_SERVICE: ${{ vars.P1_PRODUCTION_DB_SERVICE }}
           P1_PRODUCTION_WORKER: ${{ vars.P1_PRODUCTION_WORKER }}
@@ -100,7 +103,33 @@ jobs:
           if ($env:P1_STAGING_ENVIRONMENT) { $settings.StagingEnvironment = $env:P1_STAGING_ENVIRONMENT }
           if ($env:P1_DATABASE_NAME) { $settings.ExpectedDatabaseName = $env:P1_DATABASE_NAME }
           if ($settings.Values -contains '') { throw 'P1_MISSING_PROTECTED_ENVIRONMENT_VARIABLE' }
-          $null = & ./scripts/Invoke-RailwayP1.ps1 @settings
+          $identity = $null
+          $knownHosts = $null
+          $configCreated = $false
+          $sshConfig = Join-Path $HOME '.ssh/config'
+          try {
+            if ($env:P1_STAGING_SSH_PRIVATE_KEY) {
+              if (!$env:P1_STAGING_SSH_KNOWN_HOSTS -or !$env:P1_RAILWAY_STAGING_SSH_API_TOKEN -or
+                  (Test-Path -LiteralPath $sshConfig)) { throw 'P1_VERIFIED_STAGING_SSH_CONFIG_REQUIRED' }
+              New-Item -ItemType Directory -Force -Path (Split-Path -Parent $sshConfig) | Out-Null
+              $identity = Join-Path $env:RUNNER_TEMP 'p1-staging-identity'
+              $knownHosts = Join-Path $env:RUNNER_TEMP 'p1-staging-known-hosts'
+              $null = & install -m 600 /dev/null $identity
+              if ($LASTEXITCODE -ne 0) { throw 'P1_SSH_KEY_FILE_FAILED' }
+              [IO.File]::WriteAllText($identity, $env:P1_STAGING_SSH_PRIVATE_KEY.TrimEnd() + "`n")
+              [IO.File]::WriteAllText($knownHosts, $env:P1_STAGING_SSH_KNOWN_HOSTS.TrimEnd() + "`n")
+              $options = "Host *`n    BatchMode yes`n    IdentitiesOnly yes`n    StrictHostKeyChecking yes`n    UserKnownHostsFile `"$knownHosts`"`n"
+              New-Item -ItemType File -Path $sshConfig -Value $options | Out-Null
+              $configCreated = $true
+              $settings.StagingSshIdentityFile = $identity
+            }
+            Remove-Item Env:P1_STAGING_SSH_PRIVATE_KEY -ErrorAction SilentlyContinue
+            $null = & ./scripts/Invoke-RailwayP1.ps1 @settings
+          } finally {
+            if ($identity) { Remove-Item -LiteralPath $identity -ErrorAction SilentlyContinue }
+            if ($knownHosts) { Remove-Item -LiteralPath $knownHosts -ErrorAction SilentlyContinue }
+            if ($configCreated) { Remove-Item -LiteralPath $sshConfig -ErrorAction SilentlyContinue }
+          }
           $report = Get-Content -Raw -LiteralPath $settings.ReceiptPath | ConvertFrom-Json
           if ($report.result -ne 'PASS' -or $report.candidate -cne $env:P1_CANDIDATE -or $report.productionChanged) {
             throw 'P1_INVALID_REHEARSAL_RECEIPT'
