@@ -10,7 +10,7 @@ Ostatnia weryfikacja odnośników Git, 30 listopada 2026. [Procedura wydania](ra
 
 ## Zmiana operacyjna
 
-- Automatyzacja obsługuje klienta i izolowany klaster PostgreSQL 18, jawne zakresy osobnych projektów baz i staging bez dedykowanego workera. PR #114 przypina zatwierdzony kod aplikacji oraz osobny commit skryptu kontrolnego. Testy z syntetycznym PostgreSQL pozostają odrębnym dowodem od odczytu rzeczywistej konfiguracji.
+- Automatyzacja obsługuje klienta i izolowany klaster PostgreSQL 18, jawne zakresy osobnych projektów baz i staging bez dedykowanego workera. PR #114 przypina zatwierdzony kod aplikacji oraz osobny commit skryptu kontrolnego. PR po poprawkach ma SHA `0c0b4eee372c4e02eb3ad04046e161f015366489`, a przypięty kod próby ma SHA `85bd928530bbb541171fa5430a0e6f9119190a17`. Test chmurowy przeszedł na syntetycznym PostgreSQL 18 z osobnym projektem bazy i stagingiem bez workera. Rzeczywiste powiązanie bazy, próba na kopii produkcji i rollback w środowisku wdrożeniowym pozostają otwarte. [CI backendu](https://github.com/szmit5-lgtm/PrzemAI/actions/runs/46435865396) · [CI WWW](https://github.com/szmit5-lgtm/PrzemAI/actions/runs/46435865355)
 - Według ostatnich zapisów produkcyjne WWW w Vercel śledzi `main`. Potencjalna baza w `respectful-light` wymaga potwierdzenia powiązania `DATABASE_URL`. [Obserwacje infrastruktury](railway-p1-candidate.md#zaobserwowane-konfiguracje-30112026)
 
 ## Stan zgłoszony przez właściciela
