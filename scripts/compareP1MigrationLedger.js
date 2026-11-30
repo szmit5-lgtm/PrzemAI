@@ -1,21 +1,12 @@
 "use strict";
 
 const { execFileSync } = require("node:child_process");
-const { createHash } = require("node:crypto");
+const { matchingBytes } = require("./p1MigrationChecksum");
 const { readFileSync } = require("node:fs");
 
 const NAME = /^\d{14}_[a-zA-Z0-9_]{1,100}$/;
 const SHA = /^[a-f0-9]{40}$/;
-const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const git = (...args) => execFileSync("git", args, { stdio: ["ignore", "pipe", "ignore"] });
-
-function matchingBytes(bytes, checksum) {
-  if (digest(bytes) === checksum) return "exact";
-  const lf = bytes.toString("utf8").replace(/\r\n/g, "\n");
-  if (digest(lf) === checksum) return "LF";
-  if (digest(lf.replace(/\n/g, "\r\n")) === checksum) return "CRLF";
-  return null;
-}
 
 function compareLedger(rows, candidate, recordedProduction) {
   if (!Array.isArray(rows) || rows.length > 1000 || !SHA.test(candidate) || !SHA.test(recordedProduction)) {

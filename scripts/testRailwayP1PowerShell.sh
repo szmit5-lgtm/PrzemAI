@@ -259,11 +259,16 @@ CREATE TABLE "_prisma_migrations" (
   started_at timestamptz NOT NULL DEFAULT now(), applied_steps_count integer NOT NULL DEFAULT 0
 );
 SQL
-candidate=2eabd1abf537fb27fdbf9fbf83f0bbe4d4f23eaf
+candidate=fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3
 git ls-tree -r --name-only "$candidate" prisma/migrations | grep '/migration.sql$' > "$sandbox/migrations"
 while read -r file; do
   migration=$(basename "$(dirname "$file")")
   git show "$candidate:$file" > "$sandbox/migration.sql"
+  case "$migration" in
+    20260725133257_init|20260731142121_add_tasks|20260802112639_task_upgrade|20260805175336_add_chat_history|20260807092022_add_memory|20260812172421_add_user_settings)
+      node -e 'const fs=require("node:fs"), p=process.argv[1]; fs.writeFileSync(p,fs.readFileSync(p,"utf8").replace(/\r?\n/g,"\r\n"));' "$sandbox/migration.sql"
+      ;;
+  esac
   sql < "$sandbox/migration.sql"
   checksum=$(sha256sum "$sandbox/migration.sql" | cut -d' ' -f1)
   sql -c "INSERT INTO \"_prisma_migrations\" VALUES (gen_random_uuid()::text, '$checksum', now(), '$migration');" </dev/null
@@ -275,7 +280,7 @@ source_mode=(-Cloud)
 if [[ "$PRZEMAI_FIXTURE_MAJOR" == 18 ]]; then
   source_mode=(-ProductionSshSource -ProductionSshIdentityFile "$sandbox/registered-ssh-key")
 fi
-pwsh "${arguments[@]}" "${source_mode[@]}" -ReceiptPath "$sandbox/receipt.json" > "$sandbox/output" 2>&1 || {
+pwsh "${arguments[@]}" "${source_mode[@]}" -Candidate "$candidate" -ReceiptPath "$sandbox/receipt.json" > "$sandbox/output" 2>&1 || {
   cat "$sandbox/output" >&2
   exit 1
 }

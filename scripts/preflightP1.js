@@ -2,14 +2,13 @@
 
 const { readdir, readFile } = require("node:fs/promises");
 const path = require("node:path");
-const { createHash } = require("node:crypto");
+const { matchingBytes } = require("./p1MigrationChecksum");
 const { checkBudget } = require("./check-ai-release-budget");
 
 async function checkMigrations(db, phase, dir = path.join(__dirname, "../prisma/migrations")) {
   const dirs = (await readdir(dir, { withFileTypes: true })).filter(entry => entry.isDirectory())
     .map(entry => entry.name).sort();
-  const manifest = new Map(await Promise.all(dirs.map(async name => [name, createHash("sha256")
-    .update(await readFile(path.join(dir, name, "migration.sql"))).digest("hex")])));
+  const manifest = new Map(await Promise.all(dirs.map(async name => [name, await readFile(path.join(dir, name, "migration.sql"))])));
   const applied = await db.$queryRaw`
     SELECT migration_name AS name, checksum, finished_at IS NOT NULL AS finished
     FROM "_prisma_migrations" WHERE rolled_back_at IS NULL
@@ -20,7 +19,7 @@ async function checkMigrations(db, phase, dir = path.join(__dirname, "../prisma/
     if (!row.finished) throw new Error("MIGRATION_LEDGER_UNFINISHED");
     if (seen.has(row.name)) throw new Error("MIGRATION_LEDGER_DUPLICATE");
     if (!manifest.has(row.name)) throw new Error("MIGRATION_LEDGER_UNKNOWN_MIGRATION");
-    if (manifest.get(row.name) !== row.checksum) mismatches.push(row.name);
+    if (!matchingBytes(manifest.get(row.name), row.checksum)) mismatches.push(row.name);
     seen.add(row.name);
   }
   if (mismatches.length) {

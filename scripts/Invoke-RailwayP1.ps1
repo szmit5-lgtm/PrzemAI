@@ -597,7 +597,7 @@ SELECT
     $paths = @('package.json', 'package-lock.json', 'prisma', 'lib/openAIRequestPolicy.js')
     $checks = Join-Path $temp 'checks'
     New-Item -ItemType Directory -Path $checks | Out-Null
-    foreach ($file in @('checkP1Isolation.js', 'preflightP1.js', 'check-ai-release-budget.js')) {
+    foreach ($file in @('checkP1Isolation.js', 'preflightP1.js', 'check-ai-release-budget.js', 'p1MigrationChecksum.js')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $checks
     }
     $null = Invoke-Tool $git (@('archive', '--output', $archive, $Candidate, '--') + $paths)

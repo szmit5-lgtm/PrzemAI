@@ -76,7 +76,7 @@ test("migration check rejects unknown, altered, unfinished and duplicate ledger 
   }
 });
 
-test("ledger comparison distinguishes a CRLF-only difference without accepting it in preflight", async () => {
+test("ledger comparison reports CRLF and preflight accepts only equivalent line endings", async () => {
   const { matchingBytes, compareLedger } = require("../scripts/compareP1MigrationLedger");
   const { createHash } = require("node:crypto");
   const { execFileSync } = require("node:child_process");
@@ -90,5 +90,12 @@ test("ledger comparison distinguishes a CRLF-only difference without accepting i
   const result = compareLedger([{ name, checksum, finished: true }, { name: "private-name", finished: true }], candidate, production);
   assert.deepEqual(result.differences, [{ migration: name, candidateMatch: "CRLF", recordedMatch: "CRLF", historyMatch: null }]);
   assert.equal(result.unknown, 1);
+  const { checkMigrations } = require("../scripts/preflightP1");
+  const check = value => checkMigrations({ $queryRaw: async () => [{ name, checksum: value, finished: true }] }, "before");
+  const lf = createHash("sha256").update(bytes).digest("hex");
+  assert.deepEqual(await check(checksum), await check(lf));
+  const changedSql = createHash("sha256").update(crlf + "SELECT 1;\r\n").digest("hex");
+  await assert.rejects(check(changedSql), { message: "MIGRATION_LEDGER_CHECKSUM_MISMATCH", migrations: [name] });
+
   assert.doesNotMatch(JSON.stringify(result), /private-name/);
 });
