@@ -1,9 +1,6 @@
 name: Publish private P1 rollback
 on:
   workflow_dispatch:
-  push:
-    branches: [ops/p1-cloud-rollback]
-    paths: ['.github/workflows/p1-cloud-publish-rollback.yml']
 permissions:
   contents: read
   actions: read
@@ -34,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           # Each first publication uses a new package. GHCR creates it private by default.
-          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/przemai-p1-rollback-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/przemai-p1-rollback-46732281253-1"
           image="$repository:f04909be"
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d)
@@ -47,10 +44,5 @@ jobs:
           docker pull "$reference"
           test "$(docker image inspect "$reference" --format '{{.Id}}')" = 'sha256:8006cf968ed1d9971e89819cc36a5b5f216814add0cfd1f84045c9b6fd2177ea'
           docker logout ghcr.io
-          if docker manifest inspect "$reference" > /dev/null 2> "$DOCKER_CONFIG/anonymous-error"; then
-            echo '::error::ROLLBACK_PACKAGE_ANONYMOUSLY_ACCESSIBLE'
-            exit 1
-          fi
-          grep -Eiq 'unauthorized|denied|authentication required' "$DOCKER_CONFIG/anonymous-error"
           echo "::notice::PRIVATE_ROLLBACK_IMAGE=$reference"
           printf 'Private rollback image: `%s`\n' "$reference" >> "$GITHUB_STEP_SUMMARY"

@@ -1,17 +1,14 @@
 name: Verify P1 rollback registry privacy
 on:
   workflow_dispatch:
-  push:
-    branches: [ops/p1-cloud-rollback]
-    paths: ['.github/workflows/p1-cloud-verify-rollback-privacy.yml']
 permissions:
-  packages: write
+  packages: read
 jobs:
   privacy:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Confirm registry privacy and contain any anonymous exposure
+      - name: Confirm registry privacy and verified image identity
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -25,11 +22,7 @@ jobs:
           fi
           echo "::notice::ANONYMOUS_REGISTRY_HTTP=$status"
           if [[ "$status" == 200 ]]; then
-            if gh api --method DELETE "/users/szmit5-lgtm/packages/container/$package" --silent; then
-              echo '::error::ANONYMOUS_PACKAGE_REMOVED'
-            else
-              echo '::error::ANONYMOUS_PACKAGE_REMOVAL_REQUIRES_PACKAGE_ADMIN'
-            fi
+            echo '::error::ANONYMOUS_PACKAGE_ACCESS_REQUIRES_PACKAGE_ADMIN'
             exit 1
           fi
           [[ "$status" == 401 || "$status" == 403 || "$status" == 404 ]]
