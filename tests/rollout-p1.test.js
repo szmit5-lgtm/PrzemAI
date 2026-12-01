@@ -106,3 +106,16 @@ test("queue count drift after migration blocks opening the new API", async () =>
   assert.ok(!events.includes("deployApi"));
   assert.ok(!events.includes("resume"));
 });
+
+test("staging WWW must proxy API requests exclusively to the staging origin", () => {
+  const { verifyProxyRoutes } = require("../scripts/railwayVercelP1.cjs");
+  const origin = "https://stage.up.railway.app";
+  assert.doesNotThrow(() => verifyProxyRoutes([{ dest: origin + "/api/$1" }], origin));
+  assert.throws(() => verifyProxyRoutes(undefined, origin), /STAGING_WEB_ROUTES_UNAVAILABLE/);
+  assert.throws(() => verifyProxyRoutes([{ dest: "/api/$1" }], origin), /STAGING_WEB_REWRITE_UNAVAILABLE/);
+  assert.throws(() => verifyProxyRoutes([
+    { dest: origin + "/api/$1" }, { dest: "https://production.up.railway.app/api/$1" }
+  ], origin), /STAGING_WEB_PROXY_NOT_ISOLATED/);
+  assert.throws(() => verifyProxyRoutes([{ dest: "https://user@stage.up.railway.app/api/$1" }], origin),
+    /STAGING_WEB_PROXY_NOT_ISOLATED/);
+});

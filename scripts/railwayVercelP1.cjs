@@ -10,6 +10,7 @@ const project = "8b898b94-7bca-4a34-af28-8f114d776825";
 const dbProject = "223a6d3c-c283-4d34-a17b-cbb3306ac4c2";
 const candidate = "09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7";
 const stage = "64404202-9c65-4076-a917-111e6448281a";
+const stagingApiService = "1f155ed3-d2b7-4d65-b476-c040d02d8fa6";
 const api = "PrzemAI";
 const worker = "PrzemAI-worker-production";
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -40,6 +41,7 @@ function inspectWeb(host, commit, id, expectedProject) {
   const metadata = JSON.parse(vercel(["api", "/v13/deployments/" + id, "--method", "GET"]));
   gate(metadata.id === id && metadata.url === host && metadata.projectId === expectedProject && metadata.readyState === "READY" &&
     metadata.meta?.githubCommitSha === commit, "VERCEL_DEPLOYMENT_UNVERIFIED");
+  return metadata;
 }
 
 function verifyAlias(origin, id) {
@@ -53,10 +55,11 @@ function remote(mode) {
   const safePath = /^\/[a-zA-Z0-9_./-]+$/;
   gate(safePath.test(c.migratorScript) && safePath.test(c.migratorCheckout), "MIGRATOR_PATH_UNVERIFIED");
   const sha = createHash("sha256").update(readFileSync(join(__dirname, "rolloutP1.js"))).digest("hex");
-  const remoteCommand = 'set -eu; actual=$(sha256sum "$1"); [ "${actual%% *}" = "$2" ]; script="$1"; shift 2; exec node "$script" "$@"';
+  const remoteCommand = 'set -eu; command -v node >/dev/null && command -v git >/dev/null || { echo MIGRATOR_NODE_OR_GIT_MISSING; exit 0; }; [ -r "$1" ] || { echo MIGRATOR_SCRIPT_MISSING; exit 0; }; actual=$(sha256sum "$1"); [ "${actual%% *}" = "$2" ] || { echo MIGRATOR_SCRIPT_CHECKSUM_MISMATCH; exit 0; }; [ -x "$4/node_modules/.bin/prisma" ] || { echo MIGRATOR_PRISMA_RUNTIME_MISSING; exit 0; }; script="$1"; shift 2; exec node "$script" "$@"';
   const output = railway(["ssh", "--project", dbProject, "--environment", "production", "--service", "Postgres",
     "--identity-file", process.env.P1_SSH_IDENTITY, "--", "sh", "-c", remoteCommand, "p1-migrator", c.migratorScript, sha, mode, c.migratorCheckout,
     ...(mode === "migrate-quiesced" ? [candidate] : [])], 900000);
+  if (/^MIGRATOR_[A-Z_]+$/.test(output)) throw new Error(output);
   const proof = JSON.parse(output);
   gate(proof.result === (mode === "migrate-quiesced" ? "PRIVATE_MIGRATION_APPLIED" : "PRIVATE_MIGRATOR_VERIFIED") &&
     Array.isArray(proof.pending) && !!proof.queues, "MIGRATOR_RESULT_UNVERIFIED");
@@ -94,16 +97,57 @@ probe().then(() => console.log("STAGING_WORKER_CLUSTER_VERIFIED")).catch(() => {
   gate(proof === "STAGING_WORKER_CLUSTER_VERIFIED", "STAGING_WORKER_CLUSTER_UNVERIFIED");
 }
 
+function verifyStagingWorkerTarget(c) {
+  gate(uuid.test(c.stageWorkerService) && c.stageWorkerService !== stagingApiService, "STAGING_WORKER_ID_REQUIRED");
+  const deployed = latest(c.stageWorkerService, stage);
+  gate(deployed.status === "SUCCESS" && deployed.meta?.commitHash === candidate, "STAGING_WORKER_CANDIDATE_UNVERIFIED");
+  verifyStagingWorker(c.stageWorkerService, deployed.id);
+  return deployed;
+}
+
+function verifyProxyRoutes(routes, stagingOrigin) {
+  gate(Array.isArray(routes), "STAGING_WEB_ROUTES_UNAVAILABLE");
+  const proxies = routes.filter(route => typeof route.dest === "string" && /^https?:\/\//i.test(route.dest));
+  gate(proxies.length > 0, "STAGING_WEB_REWRITE_UNAVAILABLE");
+  gate(proxies.every(route => {
+    const target = new URL(route.dest);
+    return target.origin === stagingOrigin && !target.username && !target.password && target.pathname.startsWith("/api/");
+  }), "STAGING_WEB_PROXY_NOT_ISOLATED");
+}
+
+function verifyStagingWeb(c) {
+  gate(c.stageWebId !== c.productionWebId && c.stageWebHost !== c.productionWebHost, "STAGING_WEB_EQUALS_PRODUCTION");
+  const staging = latest(stagingApiService, stage);
+  gate(staging.status === "SUCCESS" && staging.meta?.commitHash === candidate, "STAGING_API_CANDIDATE_UNVERIFIED");
+  const response = JSON.parse(railway(["domain", "list", "--json", ...scope(stagingApiService, stage)]));
+  const domains = response.domains;
+  const hostname = c.stageApiHost;
+  gate(typeof hostname === "string" && /^[a-z0-9-]+\.up\.railway\.app$/.test(hostname) &&
+    Array.isArray(domains) && domains.some(row => row?.domain === hostname), "STAGING_API_DOMAIN_UNVERIFIED");
+  const staged = inspectWeb(c.stageWebHost, candidate, c.stageWebId, c.stageWebProjectId);
+  verifyProxyRoutes(staged.routes, "https://" + hostname);
+  return staging;
+}
+
+function verifyRailwayRollback(c) {
+  gate(uuid.test(c.rollbackStageService) && uuid.test(c.rollbackStageDeployment) &&
+    c.rollbackStageService !== stagingApiService && c.rollbackStageService !== c.stageWorkerService,
+  "RAILWAY_ROLLBACK_STAGING_TARGET_REQUIRED");
+  const source = c.evidence?.rollbackImage?.source;
+  gate(typeof source === "string" && /^[^\s@]+@sha256:[a-f0-9]{64}$/.test(source), "RAILWAY_ROLLBACK_DIGEST_REQUIRED");
+  const deployments = JSON.parse(railway(["deployment", "list", "--json", "--limit", "30",
+    ...scope(c.rollbackStageService, stage)]));
+  const deployed = deployments.find(row => row.id === c.rollbackStageDeployment);
+  gate(deployed?.status === "SUCCESS" &&
+    [deployed.meta?.image, deployed.meta?.imageUrl, deployed.meta?.source?.image].includes(source), "RAILWAY_ROLLBACK_DIGEST_NOT_OBSERVED");
+}
+
 async function evidence() {
   const c = config();
   railway(["whoami"]);
-  gate(uuid.test(c.stageWorkerService) && c.stageWorkerService !== "1f155ed3-d2b7-4d65-b476-c040d02d8fa6",
-    "STAGING_WORKER_ID_REQUIRED");
-  const stageApi = latest("1f155ed3-d2b7-4d65-b476-c040d02d8fa6", stage);
-  const stagedWorker = latest(c.stageWorkerService, stage);
-  gate(stageApi.status === "SUCCESS" && stagedWorker.status === "SUCCESS", "STAGING_RAILWAY_NOT_HEALTHY");
-  verifyStagingWorker(c.stageWorkerService, stagedWorker.id);
-  inspectWeb(c.stageWebHost, candidate, c.stageWebId, c.stageWebProjectId);
+  const stagedWorker = verifyStagingWorkerTarget(c);
+  const stageApi = verifyStagingWeb(c);
+  verifyRailwayRollback(c);
   inspectWeb(c.productionWebHost, candidate, c.productionWebId, c.productionWebProjectId);
   inspectWeb(c.rollbackWebHost, c.rollbackWebSha, c.rollbackWebId, c.productionWebProjectId);
   gate(c.stageWebId !== c.productionWebId && c.productionWebId !== c.rollbackWebId &&
@@ -139,7 +183,32 @@ function operator(step, instruction) {
   } finally { require("node:fs").closeSync(fd); }
 }
 
+async function checkRemaining() {
+  const c = config();
+  const checks = {
+    privateMigrator: () => remote("probe-migrator"),
+    railwayRollback: () => verifyRailwayRollback(c),
+    stagingWorker: () => verifyStagingWorkerTarget(c),
+    stagingWww: () => verifyStagingWeb(c)
+  };
+  const report = {};
+  for (const [name, check] of Object.entries(checks)) {
+    try { await check(); report[name] = "PASS"; }
+    catch (error) {
+      report[name] = /^[A-Z][A-Z0-9_]{2,80}$/.test(error?.message) ? error.message : "CHECK_FAILED";
+    }
+  }
+  console.log(JSON.stringify(report, null, 2));
+  if (Object.values(report).some(status => status !== "PASS")) process.exitCode = 1;
+}
+
+if (require.main === module) checkRemaining().catch(() => {
+  console.error("P1_REMAINING_CHECKS_FAILED");
+  process.exitCode = 1;
+});
+
 module.exports = {
+  verifyProxyRoutes,
   evidence,
   snapshot: phase => remote(phase === "after" ? "probe-after" : "probe-migrator"),
   migrate: () => remote("migrate-quiesced"),

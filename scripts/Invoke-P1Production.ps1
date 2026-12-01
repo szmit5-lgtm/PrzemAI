@@ -6,18 +6,19 @@ param(
     [string]$RailwayCli = 'railway',
     [string]$SshIdentityFile = (Join-Path $HOME '.ssh/id_ed25519'),
     [switch]$Apply,
-    [switch]$ProbeMigrator
+    [switch]$ProbeMigrator,
+    [switch]$CheckRemaining
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if ($Apply -and $ProbeMigrator) { throw 'CHOOSE_ONE_PRODUCTION_MODE' }
+if (@($Apply, $ProbeMigrator, $CheckRemaining).Where({ $_.IsPresent }).Count -gt 1) { throw 'CHOOSE_ONE_PRODUCTION_MODE' }
 $candidate = '09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7'
 $manifest = (Resolve-Path -LiteralPath $ManifestPath).ProviderPath
 $settings = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
 if ($settings['evidence']['candidate'] -cne $candidate) { throw 'RELEASE_SHA_MISMATCH' }
 foreach ($key in @('smokeApi', 'smokeWeb')) {
     $value = $settings[$key]
-    if ($value -cnotmatch '^https://[a-zA-Z0-9.-]+/?$') { throw 'INVALID_SMOKE_ORIGIN' }
+    if (!$CheckRemaining -and !$ProbeMigrator -and $value -cnotmatch '^https://[a-zA-Z0-9.-]+/?$') { throw 'INVALID_SMOKE_ORIGIN' }
 }
 $railway = (Get-Command $RailwayCli -CommandType Application | Select-Object -First 1).Source
 if ([IO.Path]::GetExtension($railway) -in @('.cmd', '.bat')) { throw 'USE_STANDALONE_RAILWAY_EXE' }
@@ -47,6 +48,7 @@ try {
     if ($ProbeMigrator) {
         $arguments = @('-e', 'try { console.log(JSON.stringify(require(process.argv[1]).snapshot("before"))) } catch { console.error("PRIVATE_MIGRATOR_PROBE_FAILED"); process.exitCode = 1 }', $arguments[3])
     }
+    if ($CheckRemaining) { $arguments = @($arguments[3]) }
     if ($Apply) {
         $arguments[1] = 'apply'
         $arguments += $candidate

@@ -268,3 +268,11 @@ W istniejącym produkcyjnym kontenerze Postgres wskazane ścieżki muszą prowad
     pwsh -NoProfile -File .\scripts\Invoke-P1Production.ps1 -RailwayCli $railwayExe -VercelEntryPoint $vercelJs -ManifestPath $p1Manifest
 
 Tryb domyślny odpytuje obie platformy i prywatny migrator. Do odrębnego sprawdzenia migratora dodaj `-ProbeMigrator`. Do rozpoczęcia zatwierdzonego okna dopisz `-Apply` po PASS. Skrypt zatrzymuje się na interaktywnych bramkach, których CLI nie poświadcza, między innymi rzeczywistym zatrzymaniu replik, blokadzie ruchu i dostępności rollbacku Railway. Po błędzie utrzymuj przerwę serwisową. Automatyczna promocja poprzedniego WWW następuje dopiero po operatorskim przywróceniu i zweryfikowaniu obrazu Railway. Migracje pozostają w bazie.
+
+### Cztery pozostałe kontrole po przygotowaniu WWW produkcyjnego
+
+W lokalnej kopii manifestu ustaw `productionWebHost` na `przem-hhvdizvx2-przem-ai.vercel.app`. To gotowy artefakt do przyszłej promocji, więc wpisz osobny deployment w polach staging WWW. `stageApiHost` musi wskazywać istniejącą domenę Railway przypisaną do izolowanego staging API. `rollbackStageService` i `rollbackStageDeployment` wskazują istniejące udane uruchomienie obrazu rollbacku w izolowanym stagingu. Użyj dokładnego źródła obrazu z digestem w `evidence.rollbackImage.source`. Nie twórz nowej usługi w celu uzyskania PASS.
+
+    pwsh -NoProfile -File .\scripts\Invoke-P1Production.ps1 -RailwayCli $railwayExe -VercelEntryPoint $vercelJs -ManifestPath $p1Manifest -CheckRemaining
+
+Polecenie w trybie odczytu zwraca cztery niezależne wyniki. Nie wykonuje backupu, migracji, ponownego wdrożenia WWW ani promocji. Brak dowodu którejkolwiek bramki kończy się kodem błędu. Jeżeli Railway nie zwraca dokładnego źródła obrazu w metadanych wdrożenia lub Vercel nie zwraca reguł przekierowań, kontrola pozostaje otwarta. Sam HTTP 200 na WWW nie poświadcza izolacji. Dowód wdrożenia obrazu z właściwym digestem uzupełnia wcześniejszą próbę zgodności z bazą. Nie zastępuje testu odtworzenia ani akceptacji operatora. Te same cztery kontrole obowiązują przed `-Apply`.
