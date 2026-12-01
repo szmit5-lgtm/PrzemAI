@@ -4,12 +4,15 @@
  * Fail-closed preflight for the one isolated Railway staging API service.
  * Reads connection metadata only, never connects to DB and never logs secrets.
  */
-function check(env = process.env) {
+const apiService = "1f155ed3-d2b7-4d65-b476-c040d02d8fa6";
+const workerService = "3fdad42e-10fc-4408-a901-df94bb416285";
+
+function checkTarget(env, allowedServices) {
   const fail = () => { throw new Error("STAGING_ISOLATION_UNVERIFIED"); };
   if (env.RAILWAY_PROJECT_ID !== "8b898b94-7bca-4a34-af28-8f114d776825" ||
       env.RAILWAY_ENVIRONMENT_ID !== "64404202-9c65-4076-a917-111e6448281a" ||
       env.RAILWAY_ENVIRONMENT_NAME !== "staging" ||
-      env.RAILWAY_SERVICE_ID !== "1f155ed3-d2b7-4d65-b476-c040d02d8fa6") fail();
+      !allowedServices.includes(env.RAILWAY_SERVICE_ID)) fail();
 
   let db;
   try { db = new URL(env.DATABASE_URL); } catch { fail(); }
@@ -34,6 +37,14 @@ function check(env = process.env) {
   return { ok: true, environment: "staging", databaseHost: "postgres-vycl.railway.internal" };
 }
 
+function check(env = process.env) {
+  return checkTarget(env, [apiService]);
+}
+
+function checkWorker(env = process.env) {
+  return checkTarget(env, [apiService, workerService]);
+}
+
 if (require.main === module) {
   try {
     const result = check();
@@ -44,4 +55,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { check };
+module.exports = { check, checkWorker };

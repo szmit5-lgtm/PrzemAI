@@ -57,3 +57,24 @@ test("missing operator scope or configured integrations stop before reaching the
   await assert.rejects(runCycle(db, { ...env, OPENAI_API_KEY: "fixture" }), /ISOLATION_UNVERIFIED/);
   assert.deepEqual(events, []);
 });
+
+test("passionate-learning may run the worker probe without loosening the API guard", async () => {
+  const { check } = require("../scripts/check-staging-isolation");
+  const { db, events } = fixture();
+  const worker = { ...env, RAILWAY_SERVICE_ID: "3fdad42e-10fc-4408-a901-df94bb416285" };
+  assert.throws(() => check(worker), /ISOLATION_UNVERIFIED/);
+  assert.equal((await runCycle(db, worker)).cycles, 1);
+  await assert.rejects(runCycle(db, { ...worker, RAILWAY_ENVIRONMENT_NAME: "production" }), /ISOLATION_UNVERIFIED/);
+  assert.equal(events.filter(event => event === "cycle").length, 1);
+});
+
+test("cluster probe binds the runtime target and returns only a valid cluster identifier", async () => {
+  const { verifyTarget, readCluster } = require("../scripts/readRailwayPostgresCluster");
+  const expected = [env.RAILWAY_PROJECT_ID, env.RAILWAY_ENVIRONMENT_ID, env.RAILWAY_SERVICE_ID];
+  assert.doesNotThrow(() => verifyTarget(env, expected));
+  assert.throws(() => verifyTarget({ ...env, RAILWAY_SERVICE_ID: "" }, expected), /TARGET_MISMATCH/);
+  const { db, events } = fixture();
+  assert.equal(await readCluster(db), "7708100274115854395");
+  assert.deepEqual(events, ["transaction", "read-only"]);
+  await assert.rejects(readCluster(fixture("not-a-cluster").db), /RESULT_INVALID/);
+});

@@ -1,11 +1,11 @@
 "use strict";
 
-const { check } = require("./check-staging-isolation");
+const { checkWorker } = require("./check-staging-isolation");
 const { workerOwnerScope } = require("../lib/workerOwnerScope");
 const { dueAgents } = require("../lib/workerDueAgents");
 
 function verifyOptions(env) {
-  check(env);
+  checkWorker(env);
   const ownerId = workerOwnerScope(env);
   const email = env.PRZEMAI_STAGING_FIXTURE_EMAIL;
   if (!ownerId || !/^[^\s@]+@[^\s@]+\.invalid$/i.test(email || "")) {

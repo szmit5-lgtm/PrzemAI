@@ -333,3 +333,23 @@ Do sprawdzonego polecenia PowerShell produkcyjnego backupu po SSH dodaj `-Backup
 Przed pierwszą mutacją w oknie zmiany odczytaj konfigurację i aktywne instancje z Railway dla projektu `8b898b94-7bca-4a34-af28-8f114d776825`, środowisko `production`, oraz usług `062e25de-e89f-42b5-bb1d-11ddbbf6ed47` (WWW staging), `c38b4872-2d7c-4ec6-9422-cc560eb329fd` (API staging), `e0760856-81ba-48d9-898d-953b976ca5b1` (worker staging). Użyj `serviceInstance(environmentId:, serviceId:)` do odczytu komend startowych, cronSchedule i deploymentów oraz `variablesForServiceDeployment(projectId:, environmentId:, serviceId:)` do sprawdzenia powiązania DB i kolejek bez zwracania wartości. Dla każdej działającej usługi z dostępem do DB sprawdź przez jej rzeczywiste połączenie `SELECT system_identifier::text FROM pg_control_system()`. Brak DB potwierdź razem z brakiem backendowych procesów i produkcyjnego originu proxy. Sama nazwa ani hostname DB nie poświadczają izolacji.
 
 Zamknij ruch na istniejącej bramie przed aplikacją dla wszystkich wejść, także webhooków, bez odpowiedzi 2xx dla odrzuconych dostaw. Potwierdź blokadę także na bezpośrednim originie Railway. Wstrzymaj auto-deploy i harmonogramy. Po zakończeniu bieżącego cyklu użyj `deploymentStop(id:)` na aktualnych aktywnych deploymentach produkcyjnego API i workerów obsługujących ten klaster, po sprawdzeniu identyfikatorów i zakresu zgody. Sprawdź brak aktywnych instancji, brak aktywnych zadań i brak nieoczekiwanych sesji zapisujących. Dopiero wtedy wykonaj świeży backup. Utrzymaj bramę aż po smoke nowej wersji. Jeśli nie istnieje skuteczna blokada bezpośredniego ruchu po starcie nowego API albo nie można ustalić wszystkich zapisujących procesów, zatrzymaj przełączenie przed preDeploy.
+
+### Odczyt klastra i jednorazowa próba przez konektor Railway
+
+Dla usługi passionate-learning użyj projektu `8b898b94-7bca-4a34-af28-8f114d776825`, środowiska `64404202-9c65-4076-a917-111e6448281a` i usługi `3fdad42e-10fc-4408-a901-df94bb416285`. Zweryfikuj te trzy identyfikatory przez konektor. Guard API dopuszcza wyłącznie `1f155ed3-d2b7-4d65-b476-c040d02d8fa6`; guard jednorazowej próby dopuszcza także passionate-learning, na identycznych warunkach sieci i integracji. Nie zastępuj rzeczywistych zmiennych Railway wartościami podanymi ręcznie.
+
+Na runtime zawierającym narzędzia z gałęzi ops/p1-cloud-rollback zleć jednorazowe wykonanie przez konektor. Ustaw `WORKER_OWNER_USER_ID` i `PRZEMAI_STAGING_FIXTURE_EMAIL` dla istniejącego konta testowego .invalid jedynie w środowisku tego procesu. Użyj:
+
+    node scripts/runStagingWorkerCycle.js
+
+Jeśli konektor udostępnia wyłącznie konfigurację usługi, użyj istniejącego bezczynnego workera staging jako celu jednorazowego deploymentu. Zachowaj jego konfigurację i źródło, sprawdź prywatne powiązanie DB i brak preDeploy wykonującego migrację, użyj startCommand powyżej oraz restartPolicyType NEVER, po czym przywróć zapisaną konfigurację. Nie używaj takiego mechanizmu na produkcji. PASS potwierdza jeden odczytowy cykl i nie uruchamia agentów ani integracji.
+
+Odczyt klastra z istniejącego runtime aplikacji zawierającego narzędzie:
+
+    node scripts/readRailwayPostgresCluster.js 8b898b94-7bca-4a34-af28-8f114d776825 64404202-9c65-4076-a917-111e6448281a 3fdad42e-10fc-4408-a901-df94bb416285
+
+Dla staging API zamień wyłącznie ostatni argument na `1f155ed3-d2b7-4d65-b476-c040d02d8fa6`. Oczekiwany klaster staging to `7708100274115854395`. Sonda wypisuje tylko status i identyfikator klastra. Na obrazie Postgres bez Node, jeśli konektor potrafi uruchomić komendę w istniejącym kontenerze bazy, użyj klienta z tego obrazu przez lokalne gniazdo:
+
+    sh -c 'set -eu; export PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=5000" PGPASSWORD="${POSTGRES_PASSWORD:-}"; exec psql -X -w -qAt -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "${POSTGRES_USER:-postgres}" -d railway -c "$1" 2>/dev/null' probe "SELECT system_identifier::text FROM pg_control_system() WHERE inet_server_addr() IS NULL AND current_setting('transaction_read_only') = 'on'"
+
+Polecenie psql wymaga autoryzowanego dostępu do właściwego runtime. API metadanych Railway nie wykonuje SQL i sam odczyt zmiennych nie poświadcza identyfikatora klastra.
