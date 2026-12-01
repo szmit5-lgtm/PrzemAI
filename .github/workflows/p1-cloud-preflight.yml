@@ -107,10 +107,12 @@ jobs:
           if current.get("status") != "SUCCESS" or sha != "09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7":
               print("::error::RAILWAY_STAGING_BASELINE_UNVERIFIED")
               raise SystemExit(1)
-          if row.get("preDeployCommand"):
-              print("::error::RAILWAY_STAGING_PREDEPLOY_ACTIVE")
+          hook = row.get("preDeployCommand")
+          guard = "node scripts/check-staging-isolation.js"
+          if hook != guard and hook != [guard]:
+              print("::error::RAILWAY_STAGING_GUARD_ONLY_PREDEPLOY_UNVERIFIED")
               raise SystemExit(1)
-          print("::notice::RAILWAY_STAGING_PINNED_SOURCE_AND_NO_PREDEPLOY_VERIFIED")
+          print("::notice::RAILWAY_STAGING_SOURCE_AND_GUARD_ONLY_HOOK_VERIFIED")
           PY
   vercel:
     runs-on: ubuntu-latest
