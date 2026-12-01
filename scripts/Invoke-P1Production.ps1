@@ -9,18 +9,19 @@ param(
     [switch]$ProbeMigrator,
     [switch]$CheckRemaining,
     [switch]$PrepareStagingWorker,
+    [string]$PrepareStagingWebCheckout,
     [string]$LocalMigratorCheckout
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (@($Apply, $ProbeMigrator, $CheckRemaining, $PrepareStagingWorker).Where({ $_.IsPresent }).Count -gt 1) { throw 'CHOOSE_ONE_PRODUCTION_MODE' }
+if (@($Apply.IsPresent, $ProbeMigrator.IsPresent, $CheckRemaining.IsPresent, $PrepareStagingWorker.IsPresent, [bool]$PrepareStagingWebCheckout).Where({ $_ }).Count -gt 1) { throw 'CHOOSE_ONE_PRODUCTION_MODE' }
 $candidate = '09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7'
 $manifest = (Resolve-Path -LiteralPath $ManifestPath).ProviderPath
 $settings = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
 if ($settings['evidence']['candidate'] -cne $candidate) { throw 'RELEASE_SHA_MISMATCH' }
 foreach ($key in @('smokeApi', 'smokeWeb')) {
     $value = $settings[$key]
-    if (!$CheckRemaining -and !$ProbeMigrator -and !$PrepareStagingWorker -and $value -cnotmatch '^https://[a-zA-Z0-9.-]+/?$') { throw 'INVALID_SMOKE_ORIGIN' }
+    if (!$CheckRemaining -and !$ProbeMigrator -and !$PrepareStagingWorker -and !$PrepareStagingWebCheckout -and $value -cnotmatch '^https://[a-zA-Z0-9.-]+/?$') { throw 'INVALID_SMOKE_ORIGIN' }
 }
 $railway = (Get-Command $RailwayCli -CommandType Application | Select-Object -First 1).Source
 if ([IO.Path]::GetExtension($railway) -in @('.cmd', '.bat')) { throw 'USE_STANDALONE_RAILWAY_EXE' }
@@ -55,10 +56,13 @@ try {
     $arguments = @((Join-Path $PSScriptRoot 'rolloutP1.js'), 'check', (Split-Path -Parent $PSScriptRoot),
         (Join-Path $PSScriptRoot 'railwayVercelP1.cjs'))
     if ($ProbeMigrator) {
-        $arguments = @('-e', 'try { console.log(JSON.stringify(require(process.argv[1]).snapshot("before"))) } catch { console.error("PRIVATE_MIGRATOR_PROBE_FAILED"); process.exitCode = 1 }', $arguments[3])
+        $arguments = @('-e', 'try { console.log(JSON.stringify(require(process.argv[1]).snapshot("before"))) } catch (error) { console.error(/^[A-Z][A-Z0-9_]{2,80}$/.test(error.message) ? error.message : "PRIVATE_MIGRATOR_PROBE_FAILED"); process.exitCode = 1 }', $arguments[3])
     }
     if ($CheckRemaining) { $arguments = @($arguments[3]) }
     if ($PrepareStagingWorker) { $arguments = @($arguments[3], 'stage-worker') }
+    if ($PrepareStagingWebCheckout) {
+        $arguments = @($arguments[3], 'stage-web', (Resolve-Path -LiteralPath $PrepareStagingWebCheckout).ProviderPath)
+    }
     if ($Apply) {
         $arguments[1] = 'apply'
         $arguments += $candidate

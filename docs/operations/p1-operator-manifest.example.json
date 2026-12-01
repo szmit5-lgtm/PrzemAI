@@ -1,7 +1,7 @@
 {
   "migratorScript": "/approved/release-tools/scripts/rolloutP1.js",
   "migratorCheckout": "/approved/candidate-source",
-  "stageWorkerService": "",
+  "stageWorkerService": "3fdad42e-10fc-4408-a901-df94bb416285",
   "stageApiHost": "",
   "rollbackStageService": "",
   "rollbackStageDeployment": "",

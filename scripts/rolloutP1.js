@@ -49,8 +49,13 @@ function checkSocketConnection(value) {
 function checkout(root) {
   requireGate(root && isAbsolute(root), "ABSOLUTE_CANDIDATE_CHECKOUT_REQUIRED");
   const git = args => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  requireGate(git(["rev-parse", "HEAD"]) === candidate && !git(["status", "--porcelain"]),
-    "EXACT_CLEAN_CANDIDATE_REQUIRED");
+  let head, status;
+  try {
+    head = git(["rev-parse", "HEAD"]);
+    status = git(["status", "--porcelain"]);
+  } catch { throw new Error("MIGRATOR_GIT_CHECKOUT_UNAVAILABLE"); }
+  requireGate(head === candidate, "MIGRATOR_CHECKOUT_SHA_MISMATCH");
+  requireGate(!status, "MIGRATOR_CHECKOUT_DIRTY");
 }
 
 async function databaseSnapshot(db, phase, migrationDir, tunnel = false) {
@@ -155,11 +160,15 @@ async function main() {
       !url.hash && !url.search, "TRUSTED_PRODUCTION_TUNNEL_REQUIRED");
   } else checkSocketConnection(process.env.DATABASE_URL);
   const dependency = createRequire(join(root, "package.json"));
-  const { PrismaClient } = dependency("@prisma/client");
-  const db = new PrismaClient({ log: [] });
+  let db, prismaCli;
+  try {
+    const { PrismaClient } = dependency("@prisma/client");
+    prismaCli = dependency.resolve("prisma/build/index.js");
+    db = new PrismaClient({ log: [] });
+  } catch { throw new Error("MIGRATOR_PRISMA_RUNTIME_MISSING_OR_INCOMPATIBLE"); }
   const snapshot = phase => databaseSnapshot(db, phase, join(root, "prisma/migrations"), !!tunnel);
   const migrate = () => execFileSync(process.execPath, [
-    dependency.resolve("prisma/build/index.js"), "migrate", "deploy", "--schema", join(root, "prisma/schema.prisma")
+    prismaCli, "migrate", "deploy", "--schema", join(root, "prisma/schema.prisma")
   ], { cwd: root, stdio: "ignore" });
   try {
     if (mode === "migrate-quiesced") {
@@ -187,9 +196,31 @@ async function main() {
   }
 }
 
+const databaseErrors = new Map([
+  ["P1000", "MIGRATOR_DATABASE_AUTH_FAILED"],
+  ["P1001", "MIGRATOR_TUNNEL_OR_DATABASE_UNREACHABLE"],
+  ["P1002", "MIGRATOR_DATABASE_TIMEOUT"],
+  ["P1010", "MIGRATOR_DATABASE_ACCESS_DENIED"],
+  ["P1011", "MIGRATOR_DATABASE_TLS_FAILED"],
+  ["P1012", "MIGRATOR_PRISMA_SCHEMA_INVALID"],
+  ["P1017", "MIGRATOR_TUNNEL_CONNECTION_CLOSED"],
+  ["P2021", "MIGRATOR_SCHEMA_MISSING"],
+  ["P2038", "MIGRATOR_PRISMA_RUNTIME_MISSING_OR_INCOMPATIBLE"]
+]);
+
+function privateMigratorError(error) {
+  const prismaCode = error?.code || error?.errorCode;
+  if (prismaCode === "P2010") {
+    if (error?.meta?.code === "42501") return "MIGRATOR_DATABASE_ACCESS_DENIED";
+    if (error?.meta?.code === "42P01") return "MIGRATOR_SCHEMA_MISSING";
+  }
+  return databaseErrors.get(prismaCode) ||
+    (/^[A-Z][A-Z0-9_]{2,80}$/.test(error?.message) ? error.message : "P1_ROLLOUT_BLOCKED");
+}
+
 if (require.main === module) main().catch(error => {
-  console.error(/^[A-Z][A-Z0-9_]{2,80}$/.test(error?.message) ? error.message : "P1_ROLLOUT_BLOCKED");
+  console.error(privateMigratorError(error));
   process.exitCode = 1;
 });
 
-module.exports = { checkReleaseEvidence, checkSocketConnection, databaseSnapshot, rollout };
+module.exports = { checkReleaseEvidence, checkSocketConnection, databaseSnapshot, privateMigratorError, rollout };

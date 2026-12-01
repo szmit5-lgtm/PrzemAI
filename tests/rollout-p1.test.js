@@ -119,3 +119,14 @@ test("staging WWW must proxy API requests exclusively to the staging origin", ()
   assert.throws(() => verifyProxyRoutes([{ dest: "https://user@stage.up.railway.app/api/$1" }], origin),
     /STAGING_WEB_PROXY_NOT_ISOLATED/);
 });
+
+test("the private migrator exposes known reason codes and never forwards provider text", () => {
+  const { privateMigratorError } = require("../scripts/rolloutP1");
+  const { localMigratorFailure } = require("../scripts/railwayVercelP1.cjs");
+  const message = "cannot connect with postgresql://operator:password@localhost";
+  const reason = privateMigratorError({ errorCode: "P1001", message });
+  assert.equal(reason, "MIGRATOR_TUNNEL_OR_DATABASE_UNREACHABLE");
+  assert.equal(localMigratorFailure({ stderr: reason + "\n" }), reason);
+  assert.equal(localMigratorFailure({ stderr: reason + "\n" + message }), "LOCAL_PRIVATE_MIGRATOR_FAILED");
+  assert.equal(privateMigratorError({ message }), "P1_ROLLOUT_BLOCKED");
+});

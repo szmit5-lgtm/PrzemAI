@@ -2,8 +2,9 @@
 
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
-const { join } = require("node:path");
-const { readFileSync } = require("node:fs");
+const { isAbsolute, join } = require("node:path");
+const { tmpdir } = require("node:os");
+const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { setTimeout: wait } = require("node:timers/promises");
 
 const project = "8b898b94-7bca-4a34-af28-8f114d776825";
@@ -13,10 +14,15 @@ const stage = "64404202-9c65-4076-a917-111e6448281a";
 const stagingApiService = "1f155ed3-d2b7-4d65-b476-c040d02d8fa6";
 const api = "PrzemAI";
 const worker = "PrzemAI-worker-production";
+const knownStagingWorker = "3fdad42e-10fc-4408-a901-df94bb416285";
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 function gate(ok, code) { if (!ok) throw new Error(code); }
-function config() { return JSON.parse(readFileSync(process.env.P1_OPERATOR_MANIFEST, "utf8")); }
+function config() {
+  const settings = JSON.parse(readFileSync(process.env.P1_OPERATOR_MANIFEST, "utf8"));
+  settings.stageWorkerService ||= knownStagingWorker;
+  return settings;
+}
 
 function run(exe, args, code, timeout = 60000) {
   try {
@@ -32,15 +38,16 @@ function latest(service, environment) {
   gate(uuid.test(row?.id), "RAILWAY_DEPLOYMENT_UNVERIFIED");
   return row;
 }
-function vercel(args) {
-  return run(process.env.P1_NODE_EXE, [process.env.P1_VERCEL_JS, ...args], "VERCEL_COMMAND_FAILED", 120000);
+function vercel(args, timeout = 120000) {
+  return run(process.env.P1_NODE_EXE, [process.env.P1_VERCEL_JS, ...args], "VERCEL_COMMAND_FAILED", timeout);
 }
-function inspectWeb(host, commit, id, expectedProject) {
+function inspectWeb(host, commit, id, expectedProject, staged = false) {
   gate(typeof host === "string" && /^[a-z0-9-]+\.vercel\.app$/.test(host), "VERCEL_HOST_UNVERIFIED");
   gate(/^dpl_[a-zA-Z0-9]+$/.test(id) && /^prj_[a-zA-Z0-9]+$/.test(expectedProject), "VERCEL_ID_UNVERIFIED");
   const metadata = JSON.parse(vercel(["api", "/v13/deployments/" + id, "--method", "GET"]));
   gate(metadata.id === id && metadata.url === host && metadata.projectId === expectedProject && metadata.readyState === "READY" &&
-    metadata.meta?.githubCommitSha === commit, "VERCEL_DEPLOYMENT_UNVERIFIED");
+    (metadata.meta?.githubCommitSha === commit || (staged && metadata.meta?.p1SourceSha === commit)),
+    "VERCEL_DEPLOYMENT_UNVERIFIED");
   return metadata;
 }
 
@@ -50,13 +57,26 @@ function verifyAlias(origin, id) {
   gate(alias.id === id && alias.readyState === "READY", "VERCEL_ALIAS_UNVERIFIED");
 }
 
+function localMigratorFailure(error) {
+  if (error?.code === "ETIMEDOUT") return "LOCAL_PRIVATE_MIGRATOR_TIMEOUT";
+  const providerOutput = typeof error?.stderr === "string" ? error.stderr.trim() : "";
+  const allowed = /^(?:MIGRATOR_[A-Z_]{1,60}|TRUSTED_PRODUCTION_TUNNEL_REQUIRED|PRODUCTION_CLUSTER_OR_TRANSPORT_MISMATCH|MIGRATION_LEDGER_[A-Z_]{1,50}|UNEXPECTED_PENDING_MIGRATIONS|PRODUCTION_BASELINE_MISSING|MIGRATIONS_PENDING)$/;
+  return allowed.test(providerOutput) ? providerOutput : "LOCAL_PRIVATE_MIGRATOR_FAILED";
+}
+
 function remote(mode) {
   const c = config();
   const localCheckout = process.env.P1_LOCAL_MIGRATOR_CHECKOUT;
   if (localCheckout) {
-    const output = run(process.env.P1_NODE_EXE, [join(__dirname, "rolloutP1.js"), mode, localCheckout,
-      ...(mode === "migrate-quiesced" ? [candidate] : [])], "LOCAL_PRIVATE_MIGRATOR_FAILED", 900000);
-    return JSON.parse(output);
+    const args = [join(__dirname, "rolloutP1.js"), mode, localCheckout,
+      ...(mode === "migrate-quiesced" ? [candidate] : [])];
+    try {
+      return JSON.parse(execFileSync(process.env.P1_NODE_EXE, args, {
+        timeout: 900000, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]
+      }));
+    } catch (error) {
+      throw new Error(localMigratorFailure(error));
+    }
   }
   const safePath = /^\/[a-zA-Z0-9_./-]+$/;
   gate(safePath.test(c.migratorScript) && safePath.test(c.migratorCheckout), "MIGRATOR_PATH_UNVERIFIED");
@@ -121,8 +141,7 @@ function verifyProxyRoutes(routes, stagingOrigin) {
   }), "STAGING_WEB_PROXY_NOT_ISOLATED");
 }
 
-function verifyStagingWeb(c) {
-  gate(c.stageWebId !== c.productionWebId && c.stageWebHost !== c.productionWebHost, "STAGING_WEB_EQUALS_PRODUCTION");
+function stagingApi(c) {
   const staging = latest(stagingApiService, stage);
   gate(staging.status === "SUCCESS" && staging.meta?.commitHash === candidate, "STAGING_API_CANDIDATE_UNVERIFIED");
   const response = JSON.parse(railway(["domain", "list", "--json", ...scope(stagingApiService, stage)]));
@@ -130,8 +149,15 @@ function verifyStagingWeb(c) {
   const hostname = c.stageApiHost;
   gate(typeof hostname === "string" && /^[a-z0-9-]+\.up\.railway\.app$/.test(hostname) &&
     Array.isArray(domains) && domains.some(row => row?.domain === hostname), "STAGING_API_DOMAIN_UNVERIFIED");
-  const staged = inspectWeb(c.stageWebHost, candidate, c.stageWebId, c.stageWebProjectId);
-  verifyProxyRoutes(staged.routes, "https://" + hostname);
+  return { staging, origin: "https://" + hostname };
+}
+
+function verifyStagingWeb(c) {
+  gate(/^dpl_[a-zA-Z0-9]+$/.test(c.stageWebId || "") && !!c.stageWebHost, "STAGING_WEB_DEPLOYMENT_REQUIRED");
+  gate(c.stageWebId !== c.productionWebId && c.stageWebHost !== c.productionWebHost, "STAGING_WEB_EQUALS_PRODUCTION");
+  const { staging, origin } = stagingApi(c);
+  const staged = inspectWeb(c.stageWebHost, candidate, c.stageWebId, c.stageWebProjectId, c.stageWebProjectId !== c.productionWebProjectId);
+  verifyProxyRoutes(staged.routes, origin);
   return staging;
 }
 
@@ -224,12 +250,61 @@ async function stageWorkerOnly() {
   console.log(JSON.stringify({ stagingWorkerService: id, stagingWorkerDeployment: deployed.id, candidate }));
 }
 
-if (require.main === module) (process.argv[2] === "stage-worker" ? stageWorkerOnly() : checkRemaining()).catch(error => {
+function stageWebOnly(checkout) {
+  const c = config();
+  const { origin } = stagingApi(c);
+  gate(checkout && isAbsolute(checkout), "ABSOLUTE_STAGING_WEB_CHECKOUT_REQUIRED");
+  const git = args => run("git", ["-C", checkout, ...args], "STAGING_WEB_GIT_FAILED");
+  gate(git(["rev-parse", "HEAD"]) === candidate && !git(["status", "--porcelain"]), "EXACT_CLEAN_CANDIDATE_REQUIRED");
+  const link = JSON.parse(readFileSync(join(checkout, ".vercel", "project.json"), "utf8"));
+  gate(/^prj_[a-zA-Z0-9]+$/.test(c.stageWebProjectId) && /^prj_[a-zA-Z0-9]+$/.test(c.productionWebProjectId) &&
+    link.projectId === c.stageWebProjectId && link.projectId !== c.productionWebProjectId &&
+    /^(?:team|user)_[a-zA-Z0-9]+$/.test(link.orgId), "SEPARATE_VERCEL_STAGING_PROJECT_REQUIRED");
+  inspectWeb(c.productionWebHost, candidate, c.productionWebId, c.productionWebProjectId);
+  if (c.stageWebHost && c.stageWebId) {
+    verifyStagingWeb(c);
+    console.log(JSON.stringify({ stageWebHost: c.stageWebHost, stageWebId: c.stageWebId, stageWebProjectId: link.projectId }));
+    return;
+  }
+  operator("STAGING-WWW", "Potwierdź istniejący projekt staging Vercel bez integracji produkcyjnych i dostępny limit kompilacji w obecnym planie.");
+  const workspace = mkdtempSync(join(tmpdir(), "przemai-p1-stage-"));
+  try {
+    const bundle = join(workspace, "candidate.tar");
+    const source = join(workspace, "source");
+    mkdirSync(source);
+    git(["archive", "--format=tar", "-o", bundle, candidate]);
+    run("tar", ["-xf", bundle, "-C", source], "STAGING_WEB_ARCHIVE_FAILED");
+    mkdirSync(join(source, ".vercel"));
+    writeFileSync(join(source, ".vercel", "project.json"), JSON.stringify({ projectId: link.projectId, orgId: link.orgId }));
+    const deploymentUrl = vercel(["deploy", "--cwd", source, "--yes", "--skip-domain", "--build-env",
+      "API_PROXY_TARGET=" + origin, "--meta", "p1SourceSha=" + candidate], 900000);
+    gate(/^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(deploymentUrl), "STAGING_WEB_URL_UNVERIFIED");
+    const summary = JSON.parse(vercel(["inspect", deploymentUrl, "--json"]));
+    gate(/^dpl_[a-zA-Z0-9]+$/.test(summary.id) && summary.readyState === "READY", "STAGING_WEB_DEPLOYMENT_UNVERIFIED");
+    const released = JSON.parse(vercel(["api", "/v13/deployments/" + summary.id, "--method", "GET"]));
+    const host = new URL(deploymentUrl).hostname;
+    gate(released.id === summary.id && released.projectId === link.projectId && released.url === host &&
+      released.readyState === "READY" && released.meta?.p1SourceSha === candidate, "STAGING_WEB_DEPLOYMENT_UNVERIFIED");
+    verifyProxyRoutes(released.routes, origin);
+    console.log(JSON.stringify({ stageWebHost: host, stageWebId: summary.id, stageWebProjectId: link.projectId }));
+  } finally { rmSync(workspace, { recursive: true, force: true }); }
+}
+
+async function cli() {
+  switch (process.argv[2]) {
+    case "stage-worker": return stageWorkerOnly();
+    case "stage-web": return stageWebOnly(process.argv[3]);
+    default: return checkRemaining();
+  }
+}
+
+if (require.main === module) cli().catch(error => {
   console.error(/^[A-Z][A-Z0-9_]{2,80}$/.test(error?.message) ? error.message : "P1_OPERATOR_COMMAND_FAILED");
   process.exitCode = 1;
 });
 
 module.exports = {
+  localMigratorFailure,
   verifyProxyRoutes,
   evidence,
   snapshot: phase => remote(phase === "after" ? "probe-after" : "probe-migrator"),
