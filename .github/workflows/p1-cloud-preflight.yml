@@ -1,0 +1,81 @@
+name: P1 cloud provider preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [ops/p1-cloud-rollback]
+    paths: ['.github/workflows/p1-cloud-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  railway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify Railway project and production environment access
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          token = os.environ.get("RAILWAY_TOKEN")
+          if not token:
+              raise SystemExit("RAILWAY_CREDENTIAL_MISSING")
+          projects = {
+              "app": "8b898b94-7bca-4a34-af28-8f114d776825",
+              "database": "223a6d3c-c283-4d34-a17b-cbb3306ac4c2",
+          }
+          for label, project in projects.items():
+              body = json.dumps({
+                  "query": "query($id:String!){project(id:$id){id environments{edges{node{id name}}}}}",
+                  "variables": {"id": project},
+              }).encode()
+              verified = False
+              for auth in ({"Project-Access-Token": token}, {"Authorization": f"Bearer {token}"}):
+                  request = urllib.request.Request("https://backboard.railway.app/graphql/v2", body,
+                      {"Content-Type": "application/json", **auth})
+                  try:
+                      with urllib.request.urlopen(request, timeout=15) as result:
+                          response = json.load(result)
+                      row = (response.get("data") or {}).get("project") or {}
+                      verified = not response.get("errors") and row.get("id") == project and any(
+                          edge["node"]["name"] == "production" for edge in row["environments"]["edges"])
+                  except (urllib.error.URLError, ValueError, KeyError, TimeoutError):
+                      continue
+                  if verified:
+                      break
+              print(f"RAILWAY_{label.upper()}_PRODUCTION_ACCESS={'PASS' if verified else 'UNVERIFIED'}")
+              if not verified:
+                  globals()["failed"] = True
+          if globals().get("failed"):
+              raise SystemExit(1)
+          PY
+  vercel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify access to the existing Vercel candidate
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          token = os.environ.get("VERCEL_TOKEN")
+          if not token:
+              raise SystemExit("VERCEL_CREDENTIAL_MISSING")
+          sha = "09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7"
+          host = "przem-hhvdizvx2-przem-ai.vercel.app"
+          request = urllib.request.Request(
+              f"https://api.vercel.com/v13/deployments/{host}?slug=przem-ai",
+              headers={"Authorization": f"Bearer {token}"})
+          try:
+              with urllib.request.urlopen(request, timeout=15) as result:
+                  deployment = json.load(result)
+          except (urllib.error.URLError, ValueError, TimeoutError):
+              raise SystemExit("VERCEL_DEPLOYMENT_ACCESS_UNVERIFIED")
+          if deployment.get("url") != host or deployment.get("readyState") != "READY":
+              raise SystemExit("VERCEL_DEPLOYMENT_NOT_READY")
+          print("VERCEL_DEPLOYMENT_ACCESS=PASS")
+          if (deployment.get("meta") or {}).get("githubCommitSha") != sha:
+              raise SystemExit("VERCEL_CANDIDATE_SHA_UNVERIFIED")
+          print("VERCEL_CANDIDATE_SHA=PASS")
+          PY
