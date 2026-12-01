@@ -127,19 +127,41 @@ async function rollout({ operation, snapshot, migrate, smokeTest, apply }) {
 async function main() {
   const [mode, root, adapterPath, approval, ...extras] = process.argv.slice(2);
   requireGate(!extras.length && (
-    (mode === "probe-migrator" && !adapterPath) ||
+    (["probe-migrator", "probe-after"].includes(mode) && !adapterPath) ||
+    (mode === "migrate-quiesced" && adapterPath === candidate && !approval) ||
     (mode === "check" && adapterPath && !approval) ||
     (mode === "apply" && adapterPath && approval === candidate)
   ), "INVALID_ROLLOUT_INVOCATION");
+  if (["check", "apply"].includes(mode)) {
+    requireGate(isAbsolute(adapterPath), "ABSOLUTE_TRUSTED_ADAPTER_REQUIRED");
+    const adapter = require(adapterPath);
+    if (adapter.snapshot && adapter.migrate) {
+      console.log(JSON.stringify(await rollout({
+        apply: mode === "apply",
+        operation: name => adapter[name]({ candidate, rollback, production, staging }),
+        snapshot: adapter.snapshot, migrate: adapter.migrate, smokeTest: smoke
+      })));
+      return;
+    }
+  }
   checkout(root);
   checkSocketConnection(process.env.DATABASE_URL);
   const dependency = createRequire(join(root, "package.json"));
   const { PrismaClient } = dependency("@prisma/client");
   const db = new PrismaClient({ log: [] });
   const snapshot = phase => databaseSnapshot(db, phase, join(root, "prisma/migrations"));
+  const migrate = () => execFileSync(process.execPath, [
+    dependency.resolve("prisma/build/index.js"), "migrate", "deploy", "--schema", join(root, "prisma/schema.prisma")
+  ], { cwd: root, stdio: "ignore" });
   try {
-    if (mode === "probe-migrator") {
-      console.log(JSON.stringify({ result: "PRIVATE_MIGRATOR_VERIFIED", ...(await snapshot("before")) }));
+    if (mode === "migrate-quiesced") {
+      drained(await snapshot("before"));
+      migrate();
+      console.log(JSON.stringify({ result: "PRIVATE_MIGRATION_APPLIED", ...(await snapshot("after")) }));
+      return;
+    }
+    if (mode === "probe-migrator" || mode === "probe-after") {
+      console.log(JSON.stringify({ result: "PRIVATE_MIGRATOR_VERIFIED", ...(await snapshot(mode === "probe-after" ? "after" : "before")) }));
       return;
     }
     requireGate(isAbsolute(adapterPath), "ABSOLUTE_TRUSTED_ADAPTER_REQUIRED");
@@ -148,9 +170,7 @@ async function main() {
       apply: mode === "apply",
       operation: name => adapter[name]({ candidate, rollback, production, staging }),
       snapshot,
-      migrate: () => execFileSync(process.execPath, [
-        dependency.resolve("prisma/build/index.js"), "migrate", "deploy", "--schema", join(root, "prisma/schema.prisma")
-      ], { cwd: root, stdio: "ignore" }),
+      migrate,
       smokeTest: smoke
     });
     console.log(JSON.stringify(result));

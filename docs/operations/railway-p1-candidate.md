@@ -256,3 +256,15 @@ Adapter eksportuje funkcje asynchroniczne. Każda otrzymuje przypięte candidate
 - `contain` potwierdza odcięcie ruchu i workera po błędzie. `rollbackApps` przełącza na zweryfikowany obraz oraz poprzednie zgodne WWW i zwraca rzeczywistą rewizję uruchomionego obrazu. Rollback nie przywraca ruchu ani nie zmienia rejestru migracji. Przy niepełnym rejestrze wymagana jest operacja odzyskania przez operatora.
 
 Sekwencer porównuje rejestr przed i po natywnej migracji, potwierdza brak aktywnych zadań i zgodność liczników oczekujących zadań. Nie uruchamiaj go w trybie apply do czasu podłączenia i sprawdzenia powyższych operacji w autoryzowanym środowisku.
+
+### Windows z istniejącą sesją operatora
+
+Użyj `Invoke-P1Production.ps1` z PowerShell 7.4+ oraz zalogowanymi Railway i Vercel. Wskaż plik JavaScript z istniejącej instalacji Vercel CLI (zwykle `node_modules/vercel/dist/index.js` w katalogu zwróconym przez `npm root -g`, a dokładną ścieżkę wskazuje sekcja bin pakietu). Wymagana wersja obsługuje `vercel api`, `inspect --json` i `promote`. Nie aktualizuj planu usług ani poświadczeń.
+
+Zapisz lokalną kopię [szablonu](p1-operator-manifest.example.json) poza repozytorium i uzupełnij wyłącznie dowody bez sekretów. ID i SHA muszą pochodzić z konkretnych deploymentów, a nie z aliasów. Ustaw pola logiczne dopiero po samodzielnym potwierdzeniu odpowiednich kontroli z procedury. Potwierdź w Railway aktualną migawkę i ścieżkę odtworzenia do osobnego klastra, digest rzeczywiście uruchomionego obrazu rollbacku oraz istniejący staging worker z wyłączonymi integracjami. W Vercel sprawdź, że staging WWW łączy się wyłącznie ze staging API i zachowuje wymagane strony. Nie twórz brakujących usług w ramach tej procedury.
+
+W istniejącym produkcyjnym kontenerze Postgres wskazane ścieżki muszą prowadzić do zatwierdzonych narzędzi wydania i osobnego, czystego checkoutu 09acc2d z natywnymi zależnościami Prisma. Adapter sprawdza SHA-256 zdalnego skryptu. Migrator musi mieć już zaufaną konfigurację środowiska prowadzącą do lokalnego gniazda PostgreSQL. Dostęp SSH do gniazda nie zapewnia samoczynnie Node, Prisma ani checkoutu w tej usłudze.
+
+    pwsh -NoProfile -File .\scripts\Invoke-P1Production.ps1 -RailwayCli $railwayExe -VercelEntryPoint $vercelJs -ManifestPath $p1Manifest
+
+Tryb domyślny odpytuje obie platformy i prywatny migrator. Do odrębnego sprawdzenia migratora dodaj `-ProbeMigrator`. Do rozpoczęcia zatwierdzonego okna dopisz `-Apply` po PASS. Skrypt zatrzymuje się na interaktywnych bramkach, których CLI nie poświadcza, między innymi rzeczywistym zatrzymaniu replik, blokadzie ruchu i dostępności rollbacku Railway. Po błędzie utrzymuj przerwę serwisową. Automatyczna promocja poprzedniego WWW następuje dopiero po operatorskim przywróceniu i zweryfikowaniu obrazu Railway. Migracje pozostają w bazie.
