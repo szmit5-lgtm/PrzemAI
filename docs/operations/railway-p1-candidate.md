@@ -276,3 +276,13 @@ W lokalnej kopii manifestu ustaw `productionWebHost` na `przem-hhvdizvx2-przem-a
     pwsh -NoProfile -File .\scripts\Invoke-P1Production.ps1 -RailwayCli $railwayExe -VercelEntryPoint $vercelJs -ManifestPath $p1Manifest -CheckRemaining
 
 Polecenie w trybie odczytu zwraca cztery niezależne wyniki. Nie wykonuje backupu, migracji, ponownego wdrożenia WWW ani promocji. Brak dowodu którejkolwiek bramki kończy się kodem błędu. Jeżeli Railway nie zwraca dokładnego źródła obrazu w metadanych wdrożenia lub Vercel nie zwraca reguł przekierowań, kontrola pozostaje otwarta. Sam HTTP 200 na WWW nie poświadcza izolacji. Dowód wdrożenia obrazu z właściwym digestem uzupełnia wcześniejszą próbę zgodności z bazą. Nie zastępuje testu odtworzenia ani akceptacji operatora. Te same cztery kontrole obowiązują przed `-Apply`.
+
+### Migrator z runtime na komputerze operatora
+
+`-LocalMigratorCheckout` wskazuje osobny, czysty checkout SHA 09acc2d z zainstalowanymi natywnymi zależnościami dla Windows. Skrypt pobiera z Railway konfigurację SSH dla Postgres w respectful-light, używa istniejącego zaufania klucza hosta OpenSSH i przekierowuje wyłącznie losowy port loopback na loopback portu 5432 kontenera. Operator podaje istniejące poświadczenia lokalnie w oknie PowerShell. Trafiają tylko do środowiska procesu na czas próby. Nie ma połączenia z publicznym portem PostgreSQL, zmiany TLS ani instalacji w kontenerze bazy. Prisma sprawdza aktualny klaster i adres serwera w transakcji tylko do odczytu. Jeżeli relay Railway odrzuci przekierowanie TCP albo PostgreSQL nie przyjmie połączenia na loopback, ta ścieżka pozostaje zablokowana.
+
+    pwsh -NoProfile -File .\scripts\Invoke-P1Production.ps1 -RailwayCli $railwayExe -VercelEntryPoint $vercelJs -ManifestPath $p1Manifest -LocalMigratorCheckout $p1Checkout -CheckRemaining
+
+Do sprawdzenia tylko tunelu i Prisma użyj `-ProbeMigrator` zamiast `-CheckRemaining`. Nie zastępuj rzeczywistego testu Prisma potwierdzeniem zestawienia samego SSH.
+
+Jeśli w izolowanym środowisku już istnieje dedykowany worker, użyj tego samego polecenia z `-PrepareStagingWorker` zamiast `-CheckRemaining` i bez `-LocalMigratorCheckout`. Operacja sprawdza istniejący proces i jego faktyczne połączenie z izolowanym klastrem przed wdrożeniem, pyta o potwierdzenie istniejącej konfiguracji i limitu, a po wdrożeniu ponownie sprawdza runtime. Brak usługi kończy procedurę przed wdrożeniem. Nie wskazuj usług oznaczonych jako staging w środowisku Railway production.

@@ -7,18 +7,20 @@ param(
     [string]$SshIdentityFile = (Join-Path $HOME '.ssh/id_ed25519'),
     [switch]$Apply,
     [switch]$ProbeMigrator,
-    [switch]$CheckRemaining
+    [switch]$CheckRemaining,
+    [switch]$PrepareStagingWorker,
+    [string]$LocalMigratorCheckout
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (@($Apply, $ProbeMigrator, $CheckRemaining).Where({ $_.IsPresent }).Count -gt 1) { throw 'CHOOSE_ONE_PRODUCTION_MODE' }
+if (@($Apply, $ProbeMigrator, $CheckRemaining, $PrepareStagingWorker).Where({ $_.IsPresent }).Count -gt 1) { throw 'CHOOSE_ONE_PRODUCTION_MODE' }
 $candidate = '09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7'
 $manifest = (Resolve-Path -LiteralPath $ManifestPath).ProviderPath
 $settings = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
 if ($settings['evidence']['candidate'] -cne $candidate) { throw 'RELEASE_SHA_MISMATCH' }
 foreach ($key in @('smokeApi', 'smokeWeb')) {
     $value = $settings[$key]
-    if (!$CheckRemaining -and !$ProbeMigrator -and $value -cnotmatch '^https://[a-zA-Z0-9.-]+/?$') { throw 'INVALID_SMOKE_ORIGIN' }
+    if (!$CheckRemaining -and !$ProbeMigrator -and !$PrepareStagingWorker -and $value -cnotmatch '^https://[a-zA-Z0-9.-]+/?$') { throw 'INVALID_SMOKE_ORIGIN' }
 }
 $railway = (Get-Command $RailwayCli -CommandType Application | Select-Object -First 1).Source
 if ([IO.Path]::GetExtension($railway) -in @('.cmd', '.bat')) { throw 'USE_STANDALONE_RAILWAY_EXE' }
@@ -35,6 +37,13 @@ $variables = @{
     PRZEMAI_SMOKE_API = $settings['smokeApi']
     PRZEMAI_SMOKE_WEB = $settings['smokeWeb']
 }
+$tunnel = $null
+if ($LocalMigratorCheckout) {
+    $tunnel = & (Join-Path $PSScriptRoot 'Start-P1PrivateTunnel.ps1') -RailwayExe $railway -Identity $identity -Checkout $LocalMigratorCheckout
+    $variables['P1_LOCAL_MIGRATOR_CHECKOUT'] = $tunnel.Checkout
+    $variables['P1_VERIFIED_SSH_TUNNEL_PORT'] = [string]$tunnel.Port
+    $variables['DATABASE_URL'] = $tunnel.DatabaseUrl
+}
 $previous = @{}
 foreach ($name in $variables.Keys) {
     $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -49,6 +58,7 @@ try {
         $arguments = @('-e', 'try { console.log(JSON.stringify(require(process.argv[1]).snapshot("before"))) } catch { console.error("PRIVATE_MIGRATOR_PROBE_FAILED"); process.exitCode = 1 }', $arguments[3])
     }
     if ($CheckRemaining) { $arguments = @($arguments[3]) }
+    if ($PrepareStagingWorker) { $arguments = @($arguments[3], 'stage-worker') }
     if ($Apply) {
         $arguments[1] = 'apply'
         $arguments += $candidate
@@ -56,6 +66,14 @@ try {
     & $node @arguments
     if ($LASTEXITCODE -ne 0) { throw 'P1_ROLLOUT_STOPPED' }
 } finally {
+    if ($tunnel) {
+        try {
+            if (!$tunnel.Process.HasExited) { $tunnel.Process.Kill($true) }
+            $tunnel.Process.Dispose()
+        } finally {
+            Remove-Item -LiteralPath $tunnel.ConfigPath -Force -ErrorAction SilentlyContinue
+        }
+    }
     foreach ($name in $previous.Keys) {
         [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
     }

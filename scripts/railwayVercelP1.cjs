@@ -52,6 +52,12 @@ function verifyAlias(origin, id) {
 
 function remote(mode) {
   const c = config();
+  const localCheckout = process.env.P1_LOCAL_MIGRATOR_CHECKOUT;
+  if (localCheckout) {
+    const output = run(process.env.P1_NODE_EXE, [join(__dirname, "rolloutP1.js"), mode, localCheckout,
+      ...(mode === "migrate-quiesced" ? [candidate] : [])], "LOCAL_PRIVATE_MIGRATOR_FAILED", 900000);
+    return JSON.parse(output);
+  }
   const safePath = /^\/[a-zA-Z0-9_./-]+$/;
   gate(safePath.test(c.migratorScript) && safePath.test(c.migratorCheckout), "MIGRATOR_PATH_UNVERIFIED");
   const sha = createHash("sha256").update(readFileSync(join(__dirname, "rolloutP1.js"))).digest("hex");
@@ -157,12 +163,13 @@ async function evidence() {
     apiSha: stageApi.meta?.commitHash, workerSha: stagedWorker.meta?.commitHash, webSha: candidate } };
 }
 
-async function redeploy(service) {
-  const previous = latest(service);
-  railway(["redeploy", "--commit", candidate, "--yes", "--json", ...scope(service)], 120000);
+async function redeploy(service, environment = "production", attestedPrevious) {
+  const previous = latest(service, environment);
+  gate(!attestedPrevious || previous.id === attestedPrevious, "RAILWAY_DEPLOYMENT_CHANGED");
+  railway(["redeploy", "--commit", candidate, "--yes", "--json", ...scope(service, environment)], 120000);
   for (let attempt = 0; attempt < 60; attempt++) {
     await wait(5000);
-    const row = latest(service);
+    const row = latest(service, environment);
     if (row.id === previous.id) continue;
     gate(row.meta?.commitHash === candidate, "RAILWAY_UNEXPECTED_COMMIT");
     if (row.status === "SUCCESS") return candidate;
@@ -202,8 +209,23 @@ async function checkRemaining() {
   if (Object.values(report).some(status => status !== "PASS")) process.exitCode = 1;
 }
 
-if (require.main === module) checkRemaining().catch(() => {
-  console.error("P1_REMAINING_CHECKS_FAILED");
+async function stageWorkerOnly() {
+  const c = config();
+  const id = c.stageWorkerService;
+  gate(uuid.test(id) && id !== stagingApiService && id !== c.rollbackStageService, "STAGING_WORKER_ID_REQUIRED");
+  const existing = latest(id, stage);
+  gate(existing.status === "SUCCESS", "STAGING_WORKER_BASELINE_UNVERIFIED");
+  verifyStagingWorker(id, existing.id);
+  if (existing.meta?.commitHash !== candidate) {
+    operator("STAGING-WORKER", "Potwierdź wyłącznie izolowany worker, wyłączone harmonogramy i integracje, sprawdzoną komendę startową oraz dostępny limit obecnego planu.");
+    await redeploy(id, stage, existing.id);
+  }
+  const deployed = verifyStagingWorkerTarget(c);
+  console.log(JSON.stringify({ stagingWorkerService: id, stagingWorkerDeployment: deployed.id, candidate }));
+}
+
+if (require.main === module) (process.argv[2] === "stage-worker" ? stageWorkerOnly() : checkRemaining()).catch(error => {
+  console.error(/^[A-Z][A-Z0-9_]{2,80}$/.test(error?.message) ? error.message : "P1_OPERATOR_COMMAND_FAILED");
   process.exitCode = 1;
 });
 

@@ -53,12 +53,14 @@ function checkout(root) {
     "EXACT_CLEAN_CANDIDATE_REQUIRED");
 }
 
-async function databaseSnapshot(db, phase, migrationDir) {
+async function databaseSnapshot(db, phase, migrationDir, tunnel = false) {
   return db.$transaction(async tx => {
     await tx.$executeRaw`SET TRANSACTION READ ONLY`;
     const [identity] = await tx.$queryRaw`
       SELECT system_identifier::text AS cluster FROM pg_control_system()
-      WHERE current_database() = 'railway' AND inet_server_addr() IS NULL
+      WHERE current_database() = 'railway'
+        AND (CASE WHEN ${tunnel} THEN inet_server_addr() = '127.0.0.1'::inet
+                  ELSE inet_server_addr() IS NULL END)
         AND current_setting('transaction_read_only') = 'on'
     `;
     requireGate(identity?.cluster === production, "PRODUCTION_CLUSTER_OR_TRANSPORT_MISMATCH");
@@ -145,11 +147,17 @@ async function main() {
     }
   }
   checkout(root);
-  checkSocketConnection(process.env.DATABASE_URL);
+  const tunnel = process.env.P1_VERIFIED_SSH_TUNNEL_PORT;
+  if (tunnel) {
+    const url = new URL(process.env.DATABASE_URL);
+    requireGate(/^\d{4,5}$/.test(tunnel) && url.protocol === "postgresql:" &&
+      url.hostname === "127.0.0.1" && url.port === tunnel && url.pathname === "/railway" &&
+      !url.hash && !url.search, "TRUSTED_PRODUCTION_TUNNEL_REQUIRED");
+  } else checkSocketConnection(process.env.DATABASE_URL);
   const dependency = createRequire(join(root, "package.json"));
   const { PrismaClient } = dependency("@prisma/client");
   const db = new PrismaClient({ log: [] });
-  const snapshot = phase => databaseSnapshot(db, phase, join(root, "prisma/migrations"));
+  const snapshot = phase => databaseSnapshot(db, phase, join(root, "prisma/migrations"), !!tunnel);
   const migrate = () => execFileSync(process.execPath, [
     dependency.resolve("prisma/build/index.js"), "migrate", "deploy", "--schema", join(root, "prisma/schema.prisma")
   ], { cwd: root, stdio: "ignore" });
