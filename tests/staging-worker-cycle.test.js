@@ -78,3 +78,33 @@ test("cluster probe binds the runtime target and returns only a valid cluster id
   assert.deepEqual(events, ["transaction", "read-only"]);
   await assert.rejects(readCluster(fixture("not-a-cluster").db), /RESULT_INVALID/);
 });
+
+test("explicit discovery only accepts one disabled synthetic fixture after cluster verification", async () => {
+  const { WORKER_OWNER_USER_ID, PRZEMAI_STAGING_FIXTURE_EMAIL, ...discoveryEnv } = env;
+  for (const [cluster, candidates, expected] of [
+    ["7708100274115854395", [{id:"synthetic-id"}], null],
+    ["7708100274115854395", [], /FIXTURE_NOT_UNIQUE/],
+    ["7708100274115854395", [{id:"a"},{id:"b"}], /FIXTURE_NOT_UNIQUE/],
+    ["7673220878021664822", [{id:"synthetic-id"}], /CLUSTER_MISMATCH/]
+  ]) {
+    const events = [];
+    const db = { $transaction: async fn => fn({
+      $executeRaw: async strings => { assert.match(strings[0], /READ ONLY/); events.push("read-only"); },
+      $queryRaw: async () => [{cluster}],
+      user: {findMany: async query => {
+        assert.deepEqual(query, {where:{email:{endsWith:"@example.invalid"},password:"disabled-synthetic-account"},select:{id:true},take:2});
+        events.push("discover"); return candidates;
+      }},
+      agent: {findMany: async ({where}) => {assert.equal(where.userId,"synthetic-id"); events.push("cycle"); return [];}}
+    })};
+    if (expected) {
+      await assert.rejects(runCycle(db, discoveryEnv, true), expected);
+      assert.ok(!events.includes("cycle"));
+      if (cluster !== "7708100274115854395") assert.ok(!events.includes("discover"));
+    } else {
+      assert.deepEqual(await runCycle(db, discoveryEnv, true), {result:"PASS",cycles:1,users:1,due:0});
+      assert.deepEqual(events, ["read-only","discover","cycle"]);
+    }
+  }
+  await assert.rejects(runCycle({}, env, true), /DISCOVERY_CONFLICT/);
+});
