@@ -24,12 +24,14 @@ jobs:
               "app": "8b898b94-7bca-4a34-af28-8f114d776825",
               "database": "223a6d3c-c283-4d34-a17b-cbb3306ac4c2",
           }
+          failed = False
           for label, project in projects.items():
               body = json.dumps({
                   "query": "query($id:String!){project(id:$id){id environments{edges{node{id name}}}}}",
                   "variables": {"id": project},
               }).encode()
               verified = False
+              reasons = set()
               for auth in ({"Project-Access-Token": token}, {"Authorization": f"Bearer {token}"}):
                   request = urllib.request.Request("https://backboard.railway.app/graphql/v2", body,
                       {"Content-Type": "application/json", **auth})
@@ -39,14 +41,21 @@ jobs:
                       row = (response.get("data") or {}).get("project") or {}
                       verified = not response.get("errors") and row.get("id") == project and any(
                           edge["node"]["name"] == "production" for edge in row["environments"]["edges"])
+                      if not verified:
+                          reasons.add("GRAPHQL_QUERY_OR_SCOPE")
+                  except urllib.error.HTTPError as error:
+                      reasons.add(f"HTTP_{error.code}")
+                      continue
                   except (urllib.error.URLError, ValueError, KeyError, TimeoutError):
+                      reasons.add("PROVIDER_RESPONSE_UNVERIFIED")
                       continue
                   if verified:
                       break
               print(f"RAILWAY_{label.upper()}_PRODUCTION_ACCESS={'PASS' if verified else 'UNVERIFIED'}")
               if not verified:
-                  globals()["failed"] = True
-          if globals().get("failed"):
+                  print(f"::error::RAILWAY_{label.upper()}_PRODUCTION_ACCESS_UNVERIFIED {' '.join(sorted(reasons))}")
+                  failed = True
+          if failed:
               raise SystemExit(1)
           PY
   vercel:
@@ -70,12 +79,17 @@ jobs:
           try:
               with urllib.request.urlopen(request, timeout=15) as result:
                   deployment = json.load(result)
+          except urllib.error.HTTPError as error:
+              print(f"::error::VERCEL_DEPLOYMENT_HTTP_{error.code}")
+              raise SystemExit(1)
           except (urllib.error.URLError, ValueError, TimeoutError):
-              raise SystemExit("VERCEL_DEPLOYMENT_ACCESS_UNVERIFIED")
+              print("::error::VERCEL_DEPLOYMENT_ACCESS_UNVERIFIED")
+              raise SystemExit(1)
           if deployment.get("url") != host or deployment.get("readyState") != "READY":
               raise SystemExit("VERCEL_DEPLOYMENT_NOT_READY")
           print("VERCEL_DEPLOYMENT_ACCESS=PASS")
           if (deployment.get("meta") or {}).get("githubCommitSha") != sha:
-              raise SystemExit("VERCEL_CANDIDATE_SHA_UNVERIFIED")
+              print("::error::VERCEL_CANDIDATE_SHA_UNVERIFIED")
+              raise SystemExit(1)
           print("VERCEL_CANDIDATE_SHA=PASS")
           PY

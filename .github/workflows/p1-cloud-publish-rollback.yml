@@ -1,0 +1,56 @@
+name: Publish private P1 rollback
+on:
+  workflow_dispatch:
+  push:
+    branches: [ops/p1-cloud-rollback]
+    paths: ['.github/workflows/p1-cloud-publish-rollback.yml']
+permissions:
+  contents: read
+  actions: read
+  packages: write
+concurrency: p1-private-rollback-publication
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-p1-rollback-f04909be
+          run-id: 46731581913
+          github-token: ${{ github.token }}
+          path: rollback
+      - name: Verify the exact tested image
+        run: |
+          set -euo pipefail
+          cd rollback
+          echo 'ade96bd2a5262a3282f51f7485192f80d768cb92e7dfd79dbd36a7997cba7bb0  przemai-rollback-f04909be.tar.gz' | sha256sum -c -
+          docker load -i przemai-rollback-f04909be.tar.gz
+          test "$(docker image inspect przemai-rollback:f04909be --format '{{.Id}}')" = 'sha256:8006cf968ed1d9971e89819cc36a5b5f216814add0cfd1f84045c9b6fd2177ea'
+          test "$(docker image inspect przemai-rollback:f04909be --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = f04909be965db59b4f163cee8812816ab4fb5014
+      - name: Publish to a private GHCR package and verify pull by digest
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Each first publication uses a new package. GHCR creates it private by default.
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/przemai-p1-rollback-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          image="$repository:f04909be"
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag przemai-rollback:f04909be "$image"
+          docker push "$image"
+          reference=$(docker image inspect "$image" --format '{{range .RepoDigests}}{{println .}}{{end}}' | awk -v prefix="$repository@" 'index($0,prefix)==1 {print}')
+          [[ "$reference" =~ @sha256:[a-f0-9]{64}$ ]]
+          docker pull "$reference"
+          test "$(docker image inspect "$reference" --format '{{.Id}}')" = 'sha256:8006cf968ed1d9971e89819cc36a5b5f216814add0cfd1f84045c9b6fd2177ea'
+          docker logout ghcr.io
+          if docker manifest inspect "$reference" > /dev/null 2> "$DOCKER_CONFIG/anonymous-error"; then
+            echo '::error::ROLLBACK_PACKAGE_ANONYMOUSLY_ACCESSIBLE'
+            exit 1
+          fi
+          grep -Eiq 'unauthorized|denied|authentication required' "$DOCKER_CONFIG/anonymous-error"
+          echo "::notice::PRIVATE_ROLLBACK_IMAGE=$reference"
+          printf 'Private rollback image: `%s`\n' "$reference" >> "$GITHUB_STEP_SUMMARY"
