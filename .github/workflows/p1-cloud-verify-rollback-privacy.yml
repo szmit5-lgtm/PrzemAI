@@ -1,0 +1,41 @@
+name: Verify P1 rollback registry privacy
+on:
+  workflow_dispatch:
+  push:
+    branches: [ops/p1-cloud-rollback]
+    paths: ['.github/workflows/p1-cloud-verify-rollback-privacy.yml']
+permissions:
+  packages: write
+jobs:
+  privacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Confirm registry privacy and contain any anonymous exposure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          package=przemai-p1-rollback-46732281253-1
+          repository="szmit5-lgtm/$package"
+          status=$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/anon-token.json" --write-out '%{http_code}'             --get --data-urlencode service=ghcr.io --data-urlencode "scope=repository:$repository:pull" https://ghcr.io/token)
+          if [[ "$status" == 200 ]]; then
+            anonymous=$(jq -er .token "$RUNNER_TEMP/anon-token.json")
+            status=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}'               --header "Authorization: Bearer $anonymous" --header 'Accept: application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json'               "https://ghcr.io/v2/$repository/manifests/f04909be")
+          fi
+          echo "::notice::ANONYMOUS_REGISTRY_HTTP=$status"
+          if [[ "$status" == 200 ]]; then
+            if gh api --method DELETE "/users/szmit5-lgtm/packages/container/$package" --silent; then
+              echo '::error::ANONYMOUS_PACKAGE_REMOVED'
+            else
+              echo '::error::ANONYMOUS_PACKAGE_REMOVAL_REQUIRES_PACKAGE_ADMIN'
+            fi
+            exit 1
+          fi
+          [[ "$status" == 401 || "$status" == 403 || "$status" == 404 ]]
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "ghcr.io/$repository:f04909be"
+          test "$(docker image inspect "ghcr.io/$repository:f04909be" --format '{{.Id}}')" = 'sha256:8006cf968ed1d9971e89819cc36a5b5f216814add0cfd1f84045c9b6fd2177ea'
+          reference=$(docker image inspect "ghcr.io/$repository:f04909be" --format '{{index .RepoDigests 0}}')
+          [[ "$reference" =~ @sha256:[a-f0-9]{64}$ ]]
+          echo "::notice::PRIVATE_ROLLBACK_IMAGE=$reference"
