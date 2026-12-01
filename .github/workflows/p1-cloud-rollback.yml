@@ -1,0 +1,44 @@
+name: P1 cloud rollback preparation
+on:
+  workflow_dispatch:
+  push:
+    branches: [ops/p1-cloud-rollback]
+    paths: ['.github/workflows/p1-cloud-rollback.yml']
+permissions:
+  contents: read
+  actions: read
+  packages: write
+concurrency: p1-cloud-rollback
+jobs:
+  preserve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: przemai-rollback-f04909be
+          run-id: 46526430006
+          github-token: ${{ github.token }}
+          path: rollback
+      - name: Verify tested archive and image
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd rollback
+          echo 'ade96bd2a5262a3282f51f7485192f80d768cb92e7dfd79dbd36a7997cba7bb0  przemai-rollback-f04909be.tar.gz' | sha256sum -c -
+          docker load -i przemai-rollback-f04909be.tar.gz
+          test "$(docker image inspect przemai-rollback:f04909be --format '{{.Id}}')" = 'sha256:8006cf968ed1d9971e89819cc36a5b5f216814add0cfd1f84045c9b6fd2177ea'
+      - name: Preserve verified archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-p1-rollback-f04909be
+          path: rollback/przemai-rollback-f04909be.tar.gz
+          retention-days: 7
+      - name: Check deployment credentials are configured
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          test -n "$RAILWAY_TOKEN"
+          test -n "$VERCEL_TOKEN"
+          echo "Both deployment secrets are present; provider authorization not yet verified."
