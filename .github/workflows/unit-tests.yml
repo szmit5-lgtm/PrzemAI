@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/agent-runtime-finance-mail
+      - ops/p1-cloud-rollback
   pull_request:
 
 permissions:
@@ -18,9 +19,15 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - name: Check isolated staging worker cycle
+        if: github.ref_name == 'ops/p1-cloud-rollback'
+        run: node --test tests/staging-worker-cycle.test.js
       - name: Install dependencies
+        if: github.ref_name != 'ops/p1-cloud-rollback'
         run: npm install --no-audit --no-fund
       - name: Generate Prisma client
+        if: github.ref_name != 'ops/p1-cloud-rollback'
         run: npx prisma generate
       - name: Run unit tests
+        if: github.ref_name != 'ops/p1-cloud-rollback'
         run: npm test

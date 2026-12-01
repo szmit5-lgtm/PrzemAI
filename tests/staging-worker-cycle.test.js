@@ -1,0 +1,59 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { runCycle } = require("../scripts/runStagingWorkerCycle");
+
+const env = {
+  RAILWAY_PROJECT_ID: "8b898b94-7bca-4a34-af28-8f114d776825",
+  RAILWAY_ENVIRONMENT_ID: "64404202-9c65-4076-a917-111e6448281a",
+  RAILWAY_ENVIRONMENT_NAME: "staging",
+  RAILWAY_SERVICE_ID: "1f155ed3-d2b7-4d65-b476-c040d02d8fa6",
+  DATABASE_URL: "postgresql://test:test@postgres-vycl.railway.internal:5432/railway",
+  KSEF_SYNC_ENABLED: "false",
+  KSEF_DEHERUS_SYNC_ENABLED: "false",
+  CLAUDE_DEV_ENABLED: "false",
+  WHATSAPP_SEND_ENABLED: "false",
+  WORKER_OWNER_USER_ID: "test-owner",
+  PRZEMAI_STAGING_FIXTURE_EMAIL: "fixture@example.invalid"
+};
+
+function fixture(cluster = "7708100274115854395", email = env.PRZEMAI_STAGING_FIXTURE_EMAIL) {
+  const events = [];
+  const db = { $transaction: async fn => {
+    events.push("transaction");
+    return fn({
+      $executeRaw: async strings => { assert.match(strings[0], /READ ONLY/); events.push("read-only"); },
+      $queryRaw: async () => [{ cluster }],
+      user: { findUnique: async ({ where }) => { assert.equal(where.id, env.WORKER_OWNER_USER_ID); return { email }; } },
+      agent: { findMany: async ({ where, take }) => {
+        assert.equal(where.userId, env.WORKER_OWNER_USER_ID);
+        assert.equal(take, 50);
+        events.push("cycle");
+        return [];
+      } }
+    });
+  } };
+  return { events, db };
+}
+
+test("one read-only cycle is scoped to the verified staging fixture", async () => {
+  const { events, db } = fixture();
+  assert.deepEqual(await runCycle(db, env), { result: "PASS", cycles: 1, users: 1, due: 0 });
+  assert.deepEqual(events, ["transaction", "read-only", "cycle"]);
+});
+
+test("production and a mismatched fixture never enter the cycle", async () => {
+  const production = fixture("7673220878021664822");
+  await assert.rejects(runCycle(production.db, env), /CLUSTER_MISMATCH/);
+  const wrongOwner = fixture(undefined, "another@example.invalid");
+  await assert.rejects(runCycle(wrongOwner.db, env), /FIXTURE_UNVERIFIED/);
+  for (const { events } of [production, wrongOwner]) assert.ok(!events.includes("cycle"));
+});
+
+test("missing operator scope or configured integrations stop before reaching the database", async () => {
+  const { db, events } = fixture();
+  await assert.rejects(runCycle(db, { ...env, WORKER_OWNER_USER_ID: "" }));
+  await assert.rejects(runCycle(db, { ...env, OPENAI_API_KEY: "fixture" }), /ISOLATION_UNVERIFIED/);
+  assert.deepEqual(events, []);
+});

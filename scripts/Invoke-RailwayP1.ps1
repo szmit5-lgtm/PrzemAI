@@ -32,6 +32,7 @@ param(
     [ValidatePattern('^[0-9a-f]{40}$')][string]$RecordedProductionCommit = '198d58c5b96c3cde83424280443ed62d9be7cb0f',
     [switch]$Cloud,
     [Parameter(ParameterSetName = "Rehearsal")][string]$BackupArchivePath,
+    [Parameter(ParameterSetName = "Rehearsal")][switch]$BackupOnly,
     [string]$ReceiptPath
 )
 
@@ -391,6 +392,10 @@ function Invoke-Isolated([string[]]$Arguments, [switch]$Check) {
 
 try {
     $phase = 'backup-destination'
+    if ($BackupOnly -and !$BackupArchivePath) {
+        throw [P1PreflightException]::new('BACKUP_ONLY_ARCHIVE_PATH_REQUIRED')
+    }
+
     if ($BackupArchivePath -and (!$ProductionSshSource -or $Cloud -or !$ReceiptPath -or
         ![IO.Path]::IsPathFullyQualified($BackupArchivePath))) {
         throw [P1PreflightException]::new('BACKUP_REQUIRES_OPERATOR_SSH_ABSOLUTE_PATH_AND_RECEIPT')
@@ -616,6 +621,46 @@ SELECT
     if ((Read-RehearsalSource $orgQuery) -cne '1') { throw [P1PreflightException]::new('DEKONICA_BINDING_MISMATCH') }
     if ((Read-RehearsalSource "SELECT current_setting('server_version_num')::int / 10000") -ne [string]$PostgresMajor) {
         throw [P1PreflightException]::new('POSTGRES_MAJOR_VERSION_MISMATCH')
+    }
+
+    if ($BackupOnly) {
+        $phase = 'backup-only-export'
+        $restoreTool = (Get-Command pg_restore -CommandType Application | Select-Object -First 1).Source
+        if ((Invoke-Tool $restoreTool @('--version')) -notmatch ('^pg_restore \(PostgreSQL\) ' + $PostgresMajor + '\.')) {
+            throw [P1PreflightException]::new('PG_RESTORE_MAJOR_MISMATCH')
+        }
+        $backup = [IO.File]::Open($BackupArchivePath, [IO.FileMode]::CreateNew,
+            [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $backupCreated = $true
+        $dump = $null
+        try {
+            $dump = Start-ProductionSshDump $sourcePrivate
+            $null = $dump.StandardError.ReadToEndAsync()
+            [void]$dump.StandardOutput.BaseStream.CopyToAsync($backup).WaitAsync(
+                [TimeSpan]::FromSeconds($TimeoutSeconds)).GetAwaiter().GetResult()
+            if (!$dump.WaitForExit(10000) -or $dump.ExitCode -ne 0 -or $backup.Length -eq 0) {
+                throw [P1PreflightException]::new('BACKUP_EXPORT_FAILED')
+            }
+            $backup.Flush($true)
+        } finally {
+            $backup.Dispose()
+            if ($dump) {
+                if (!$dump.HasExited) { $dump.Kill($true) }
+                $dump.Dispose()
+            }
+        }
+        $phase = 'backup-only-validate'
+        $null = Invoke-Tool $restoreTool @('--list', $BackupArchivePath)
+        $receipt = [ordered]@{
+            result = 'PASS'; completedAtUtc = [DateTime]::UtcNow.ToString('o')
+            productionCluster = $production; productionChanged = $false
+            backupArchiveSha256 = (Get-FileHash -LiteralPath $BackupArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+            backupArchiveListVerified = $true; backupRestoreVerified = $false
+        } | ConvertTo-Json
+        New-Item -ItemType File -Path $ReceiptPath -Value $receipt | Out-Null
+        $backupVerified = $true
+        Write-Output $receipt
+        return
     }
 
     $phase = 'prepare-isolated-runner'

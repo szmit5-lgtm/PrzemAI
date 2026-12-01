@@ -15,6 +15,7 @@ const service = new AgentService();
 const CYCLE_MS = 20000;
 const STALE_RUN_MS = 90 * 60000;
 const MAX_AGENTS_PER_CYCLE = 50;
+const { dueAgents } = require("./lib/workerDueAgents");
 const ownerScope = process.env.WORKER_OWNER_USER_ID === undefined
   ? null : require("./lib/workerOwnerScope").workerOwnerScope();
 
@@ -237,20 +238,7 @@ async function cycle() {
       console.log("[Worker] Verified owner financial analysis queued at startup", queued.count);
     }
 
-    const due = stopping ? [] : await prisma.agent.findMany({
-      where: {
-        enabled: true,
-        ...(ownerScope ? { userId: ownerScope } : {}),
-        OR: [
-          { nextRunAt: null },
-          { nextRunAt: { lte: new Date() } }
-        ],
-        NOT: { status: "RUNNING" }
-      },
-      orderBy: { nextRunAt: "asc" },
-      // Avoid unbounded reads when many agents become due simultaneously.
-      take: MAX_AGENTS_PER_CYCLE
-    });
+    const due = stopping ? [] : await dueAgents(prisma, ownerScope);
 
     let completed = 0;
     let failed = 0;
