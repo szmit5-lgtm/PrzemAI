@@ -14,18 +14,21 @@ jobs:
       - name: Verify Railway project and production environment access
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_DB_TOKEN: ${{ secrets.RAILWAY_DB_TOKEN }}
         run: |
           python3 - <<'PY'
           import json, os, urllib.request, urllib.error
-          token = os.environ.get("RAILWAY_TOKEN")
-          if not token:
-              raise SystemExit("RAILWAY_CREDENTIAL_MISSING")
           projects = {
-              "app": "8b898b94-7bca-4a34-af28-8f114d776825",
-              "database": "223a6d3c-c283-4d34-a17b-cbb3306ac4c2",
+              "app": ("8b898b94-7bca-4a34-af28-8f114d776825", "RAILWAY_TOKEN"),
+              "database": ("223a6d3c-c283-4d34-a17b-cbb3306ac4c2", "RAILWAY_DB_TOKEN"),
           }
           failed = False
-          for label, project in projects.items():
+          for label, (project, secret) in projects.items():
+              token = os.environ.get(secret)
+              if not token:
+                  print(f"::error::{secret}_MISSING")
+                  failed = True
+                  continue
               body = json.dumps({
                   "query": "query($id:String!){project(id:$id){id environments{edges{node{id name}}}}}",
                   "variables": {"id": project},
@@ -51,7 +54,8 @@ jobs:
                       continue
                   if verified:
                       break
-              print(f"RAILWAY_{label.upper()}_PRODUCTION_ACCESS={'PASS' if verified else 'UNVERIFIED'}")
+              if verified:
+                  print(f"::notice::RAILWAY_{label.upper()}_PRODUCTION_ACCESS=PASS")
               if not verified:
                   print(f"::error::RAILWAY_{label.upper()}_PRODUCTION_ACCESS_UNVERIFIED {' '.join(sorted(reasons))}")
                   failed = True
