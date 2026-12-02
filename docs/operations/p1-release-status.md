@@ -95,3 +95,5 @@ Operator zgłosił rzeczywisty staging rollback API `f04909be`, deployment `8358
 Dodano odczytowy jednorazowy cykl schedulera na izolowanym stagingu oraz tryb BackupOnly bez ponownego odtwarzania i migrowania. Weryfikacja trzech historycznych usług staging w środowisku production wymaga autoryzowanego odczytu konfiguracji i rzeczywistych połączeń; same nazwy nie stanowią dowodu. Produkcji nie zmieniono.
 
 Jednorazowy guard rozpoznaje passionate-learning w izolowanym stagingu, zachowując osobny zakres preDeploy staging API. Dodano sondę klastra bez SSH dla konektora udostępniającego wykonanie polecenia w runtime. Testy celowane obu zmian przeszły. Bieżąca sesja nie ma konektora Railway, więc nie uruchomiono tej próby na providerze i nie zmieniono produkcji.
+
+Operator zgłosił rzeczywisty PASS SSH, przesłania skryptów, izolacji i klastra 7708100274115854395 oraz brak kont syntetycznych. Dodano idempotentne utworzenie jednego odizolowanego konta fixture bez hasła umożliwiającego logowanie i wykonanie cyklu odczytowego w tym samym wywołaniu. Nie uruchomiono zmiany na Railway z bieżącej sesji.

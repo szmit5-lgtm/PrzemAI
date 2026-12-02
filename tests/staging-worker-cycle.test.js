@@ -108,3 +108,38 @@ test("explicit discovery only accepts one disabled synthetic fixture after clust
   }
   await assert.rejects(runCycle({}, env, true), /DISCOVERY_CONFLICT/);
 });
+
+test("staging fixture provisioning creates exactly one account and is safe to repeat", async () => {
+  const { provision } = require("../scripts/provisionStagingWorkerFixture");
+  const target = { ...env, RAILWAY_SERVICE_ID: "3fdad42e-10fc-4408-a901-df94bb416285" };
+  delete target.WORKER_OWNER_USER_ID;
+  delete target.PRZEMAI_STAGING_FIXTURE_EMAIL;
+  const rows = [];
+  let cluster = "7708100274115854395";
+  let locked = false;
+  const db = { $transaction: fn => fn({
+    $queryRaw: async strings => {
+      if (strings[0].includes("pg_control_system")) { locked = false; return [{ cluster }]; }
+      assert.match(strings[0], /pg_advisory_xact_lock/);
+      locked = true;
+      return [{ locked: 1 }];
+    },
+    user: {
+      findMany: async () => { assert.equal(locked, true); return rows; },
+      create: async ({ data }) => { rows.push(data); return data; }
+    }
+  }) };
+  assert.equal(await provision(db, target), "created");
+  assert.equal(await provision(db, target), "existing");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].role, "user");
+  assert.equal(rows[0].password, "disabled-synthetic-account");
+  rows[0].role = "admin";
+  await assert.rejects(provision(db, target), /FIXTURE_CONFLICT/);
+  assert.equal(rows[0].role, "admin");
+  cluster = "7673220878021664822";
+  await assert.rejects(provision(db, target), /CLUSTER_MISMATCH/);
+  assert.equal(locked, false);
+  await assert.rejects(provision(db, { ...target, RAILWAY_SERVICE_ID: env.RAILWAY_SERVICE_ID }), /TARGET_UNVERIFIED/);
+  assert.equal(rows.length, 1);
+});
