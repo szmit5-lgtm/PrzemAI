@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][uri[]]$ApiOrigins,
     [Parameter(Mandatory)][uri]$WebOrigin,
-    [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9._-]{8,80}$')][string]$WindowId
+    [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9._-]{8,80}$')][string]$WindowId,
+    [switch]$ApiOnlyWeb
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -42,7 +43,7 @@ try {
             Assert-Maintenance $origin $route ([Net.Http.HttpMethod]::Get)
         }
     }
-    Assert-Maintenance $WebOrigin '/' ([Net.Http.HttpMethod]::Get)
+    if (!$ApiOnlyWeb) { Assert-Maintenance $WebOrigin '/' ([Net.Http.HttpMethod]::Get) }
     Assert-Maintenance $WebOrigin '/api/chat' ([Net.Http.HttpMethod]::Get)
     foreach ($origin in @($ApiOrigins) + @($WebOrigin)) {
         foreach ($route in @('/api/chat', '/api/whatsapp/webhook', '/api/telegram/webhook')) {

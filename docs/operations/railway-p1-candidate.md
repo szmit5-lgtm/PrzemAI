@@ -369,3 +369,25 @@ Korzystaj z PowerShell 7.4+, podając pełną ścieżkę do standalone railway.e
     & .\scripts\Invoke-P1CutoverBackup.ps1 -RailwayCli $railwayExe -ApiOrigins $productionApiOrigins -WebOrigin $productionWebOrigin -WindowId $windowId -EncryptedBackupDirectory $encryptedBackupDirectory
 
 Dodaj `-BackupAfterFreeze` dopiero po uzyskaniu potwierdzenia zatrzymania usług. Wrapper kończy się przed mutacją deploymentu. Railway i Vercel przełącz w tej samej autoryzowanej sesji według kroków 4–5.
+
+### Blokada w istniejącej usłudze Railway
+
+Generator w PowerShell 7.4+:
+
+    $fenceOnly = & .\scripts\Get-P1MaintenanceStartCommand.ps1 -WindowId $windowId -FenceOnly
+    $guardedApi = & .\scripts\Get-P1MaintenanceStartCommand.ps1 -WindowId $windowId
+
+Wynik jest kompletnym startCommand dla Railway. Osłona przejmuje port PORT (8080 na produkcji). Oba publiczne hosty używają tego listenera. Każde żądanie zamkniętego listenera kończy się przed Express z 503, no-store i markerem okna. Kod aplikacji i SHA 09acc2d oraz f04909be pozostają identyczne. Port sterowania i odczytów jest dostępny wyłącznie na 127.0.0.1:18080. Nie ustawiaj dla niego domeny ani proxy.
+
+Przed oknem wypróbuj na istniejącym staging API. Zachowaj dokładną konfigurację, wyklucz preDeploy z migracją i sprawdź runtime oraz routing do odizolowanego klastra. Zastosuj fence-only, potwierdź publiczne 503, następnie użyj guarded API i wykonaj z autoryzowanego procesu w tym samym kontenerze:
+
+    curl -fsS http://127.0.0.1:18080/__przemai_maintenance/status
+    curl -fsS http://127.0.0.1:18080/health
+    curl -fsS -X POST http://127.0.0.1:18080/__przemai_maintenance/open
+    curl -fsS -X POST http://127.0.0.1:18080/__przemai_maintenance/close
+
+Sprawdź zmianę publicznego statusu po otwarciu i zamknięciu, a następnie przywróć dokładną poprzednią konfigurację stagingu. Użyj wyłącznie zatwierdzonych odczytów wewnętrznych z normalną autoryzacją. Jeśli Railway ma skonfigurowany healthcheck HTTP, podczas próby wymaga on czasowego wyłączenia, ponieważ publiczny port zwraca 503 również dla /health. Zachowaj ustawienie do odtworzenia. Gdy nie można kontrolowanie zmienić konfiguracji bez niezamierzonego preDeploy, nie zaczynaj przerwy.
+
+Na produkcji uruchom najpierw fence-only na dotychczasowym SHA, bez preDeploy Prisma. Ten tryb nie ładuje aplikacji, nie łączy się z bazą i nie może otworzyć ruchu. Potwierdź wycofanie wszystkich starych instancji, zakończenie pracy i zatrzymanie starego workera. Następnie uruchom Invoke-P1CutoverBackup.ps1 z BackupAfterFreeze i podaj m.in. oba wymagane originy HTTPS, api.przemai.pl oraz przemai-production.up.railway.app. Jeśli pozostawiasz statyczny WWW i blokujesz jego trasy API, jawnie dodaj ApiOnlyWeb. Bez tej opcji obowiązuje też 503 na stronie głównej WWW.
+
+Po PASS backupu przełącz źródło na potwierdzony 09acc2d, używając guarded startCommand oraz istniejącego pojedynczego preDeploy Prisma. Utrzymaj publiczne 503. Sprawdź rejestr migracji i smoke z loopback, promuj WWW i zweryfikuj jedną replikę workera. Guarded API wyłącza powiadomienia i rejestrację webhooka Telegrama oraz wysyłkę WhatsApp na czas działania tej instancji. Otwórz ruch wyłącznie z loopback aktualnej, zweryfikowanej instancji. Replika po restarcie zawsze startuje zamknięta. Przy błędzie utrzymaj 503 i, jeśli rejestr jest kompletny, użyj rollbacku f04909be z guarded API bez ponownego preDeploy Prisma. Powrót do zwykłego startCommand i healthchecku wymaga kontrolowanego ponownego wdrożenia tego samego SHA bez ponownego uruchomienia migracji. Przywróć standardowy preDeploy dla następnego wydania w sposób, który nie uruchamia nieplanowanego deploymentu.

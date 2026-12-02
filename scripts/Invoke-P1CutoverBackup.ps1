@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9._-]{8,80}$')][string]$WindowId,
     [Parameter(Mandatory)][string]$EncryptedBackupDirectory,
     [string]$SshIdentityFile = (Join-Path $HOME '.ssh/id_ed25519'),
-    [switch]$BackupAfterFreeze
+    [switch]$BackupAfterFreeze,
+    [switch]$ApiOnlyWeb
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -49,7 +50,10 @@ if (!$BackupAfterFreeze) {
     Write-Output 'LOCAL_PREREQUISITES_PASS; no production changes'
     return
 }
-$fence = @{ ApiOrigins = $ApiOrigins; WebOrigin = $WebOrigin; WindowId = $WindowId }
+foreach ($required in @('api.przemai.pl', 'przemai-production.up.railway.app')) {
+    if ($required -notin $ApiOrigins.Host) { throw 'PRODUCTION_API_ORIGIN_OMITTED' }
+}
+$fence = @{ ApiOrigins = $ApiOrigins; WebOrigin = $WebOrigin; WindowId = $WindowId; ApiOnlyWeb = $ApiOnlyWeb }
 $null = & (Join-Path $PSScriptRoot 'Test-P1MaintenanceFence.ps1') @fence
 $stem = Join-Path $folder ("przemai-p1-$WindowId-" + [guid]::NewGuid().ToString('N'))
 $backup = @{

@@ -21,7 +21,7 @@ jobs:
           cache: npm
       - name: Check isolated staging worker cycle
         if: github.ref_name == 'ops/p1-cloud-rollback'
-        run: node --test tests/staging-worker-cycle.test.js
+        run: node --test tests/staging-worker-cycle.test.js tests/p1-maintenance-runtime.test.js
       - name: Install dependencies
         if: github.ref_name != 'ops/p1-cloud-rollback'
         run: npm install --no-audit --no-fund
