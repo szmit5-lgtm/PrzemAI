@@ -33,6 +33,7 @@ param(
     [switch]$Cloud,
     [Parameter(ParameterSetName = "Rehearsal")][string]$BackupArchivePath,
     [Parameter(ParameterSetName = "Rehearsal")][switch]$BackupOnly,
+    [Parameter(ParameterSetName = "Rehearsal")][switch]$RequireQuiescent,
     [string]$ReceiptPath
 )
 
@@ -624,6 +625,20 @@ SELECT
     }
 
     if ($BackupOnly) {
+        $quiescentSql = @'
+SELECT
+  (SELECT count(*) FROM "Task" WHERE status::text = 'IN_PROGRESS')
+  + (SELECT count(*) FROM "Agent" WHERE status::text = 'RUNNING')
+  + (SELECT count(*) FROM "History" WHERE type = 'KALDEVA_SALES' AND report->>'status' = 'running')
+  + (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+     AND backend_type = 'client backend' AND pid <> pg_backend_pid())
+'@
+        if ($RequireQuiescent) {
+            $phase = 'backup-only-quiescence-before'
+            if ((Read-RehearsalSource $quiescentSql) -cne '0') {
+                throw [P1PreflightException]::new('PRODUCTION_DATABASE_NOT_QUIESCENT')
+            }
+        }
         $phase = 'backup-only-export'
         $restoreTool = (Get-Command pg_restore -CommandType Application | Select-Object -First 1).Source
         if ((Invoke-Tool $restoreTool @('--version')) -notmatch ('^pg_restore \(PostgreSQL\) ' + $PostgresMajor + '\.')) {
@@ -649,6 +664,12 @@ SELECT
                 $dump.Dispose()
             }
         }
+        if ($RequireQuiescent) {
+            $phase = 'backup-only-quiescence-after'
+            if ((Read-RehearsalSource $quiescentSql) -cne '0') {
+                throw [P1PreflightException]::new('PRODUCTION_DATABASE_NOT_QUIESCENT')
+            }
+        }
         $phase = 'backup-only-validate'
         $null = Invoke-Tool $restoreTool @('--list', $BackupArchivePath)
         $receipt = [ordered]@{
@@ -656,6 +677,7 @@ SELECT
             productionCluster = $production; productionChanged = $false
             backupArchiveSha256 = (Get-FileHash -LiteralPath $BackupArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
             backupArchiveListVerified = $true; backupRestoreVerified = $false
+            quiescenceSamplesVerified = [bool]$RequireQuiescent
         } | ConvertTo-Json
         New-Item -ItemType File -Path $ReceiptPath -Value $receipt | Out-Null
         $backupVerified = $true

@@ -97,3 +97,5 @@ Dodano odczytowy jednorazowy cykl schedulera na izolowanym stagingu oraz tryb Ba
 Jednorazowy guard rozpoznaje passionate-learning w izolowanym stagingu, zachowując osobny zakres preDeploy staging API. Dodano sondę klastra bez SSH dla konektora udostępniającego wykonanie polecenia w runtime. Testy celowane obu zmian przeszły. Bieżąca sesja nie ma konektora Railway, więc nie uruchomiono tej próby na providerze i nie zmieniono produkcji.
 
 Operator zgłosił rzeczywisty PASS SSH, przesłania skryptów, izolacji i klastra 7708100274115854395 oraz brak kont syntetycznych. Dodano idempotentne utworzenie jednego odizolowanego konta fixture bez hasła umożliwiającego logowanie i wykonanie cyklu odczytowego w tym samym wywołaniu. Nie uruchomiono zmiany na Railway z bieżącej sesji.
+
+2 grudnia operator potwierdził PASS jednorazowego schedulera i odrębne klastry historycznego oraz izolowanego stagingu. Przygotowano weryfikację blokady HTTP wszystkich originów oraz kopię BackupOnly z bramką sesji PostgreSQL i weryfikacją BitLocker. Nadal wymagany jest potwierdzony mechanizm odwracalnej blokady na bezpośrednim originie Railway. Nie uruchomiono przerwy, backupu ani migracji.
