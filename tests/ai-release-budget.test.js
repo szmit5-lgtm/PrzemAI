@@ -69,15 +69,24 @@ test("zero budget and malformed prices fail without reservations or provider req
 
 test("production reports reject drift, incorrect SHA or cluster, and ceilings above 500 PLN", () => {
   const { compareProductionReports } = require("../scripts/check-ai-release-budget");
-  const api = { result: "PASS", service: "api", shaMatches: true, cluster: "7673220878021664822",
+  const api = { result: "PASS", service: "api", shaMatches: true,
+    releaseSha: "a".repeat(40), cluster: "7673220878021664822",
     migrationsPending: 0, daily: 100, monthlyMicroPln: "500000000", quoteFingerprint: "a".repeat(64) };
   const worker = { ...api, service: "worker" };
   assert.equal(compareProductionReports(api, worker), true);
   assert.equal(compareProductionReports(api, api), false);
   for (const change of [{ daily: 99 }, { quoteFingerprint: "b".repeat(64) }, { shaMatches: false },
-    { cluster: "7708100274115854395" }, { migrationsPending: 1 }]) {
+    { cluster: "7708100274115854395" }, { migrationsPending: 1 },
+    { releaseSha: "b".repeat(40) }, { releaseSha: "not-a-sha" }]) {
     assert.equal(compareProductionReports(api, { ...worker, ...change }), false);
   }
   assert.equal(compareProductionReports({ ...api, monthlyMicroPln: "500000001" },
     { ...worker, monthlyMicroPln: "500000001" }), false);
+});
+
+
+test("runtime verifier requires the explicitly approved deployment SHA", async () => {
+  const { productionReport } = require("../scripts/check-ai-release-budget");
+  await assert.rejects(productionReport({}, {}, undefined), /AI_EXPECTED_SHA_INVALID/);
+  await assert.rejects(productionReport({}, {}, "not-a-sha"), /AI_EXPECTED_SHA_INVALID/);
 });
