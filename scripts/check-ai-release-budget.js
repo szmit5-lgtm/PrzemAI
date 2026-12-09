@@ -36,12 +36,14 @@ async function checkBudget(db, env = process.env, models = ["gpt-5.5"]) {
   return { daily, monthlyMicroPln: String(monthly) };
 }
 
-const productionSha = "bc007f28e932a980e370643f22cb981456dcc2a5";
+const SHA_RE = /^[a-f0-9]{40}$/;
 const clusterId = "7673220878021664822";
 const modelNames = ["gpt-5.5", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-luna"];
 
-async function productionReport(db, env = process.env) {
-  const shaMatches = env.RAILWAY_GIT_COMMIT_SHA === productionSha;
+async function productionReport(db, env = process.env, expectedSha) {
+  if (!SHA_RE.test(expectedSha || "")) throw new Error("AI_EXPECTED_SHA_INVALID");
+  const deployedSha = env.RAILWAY_GIT_COMMIT_SHA;
+  const shaMatches = deployedSha === expectedSha;
   const service = { PrzemAI: "api", "PrzemAI-worker-production": "worker" }[env.RAILWAY_SERVICE_NAME];
   if (!service || env.RAILWAY_PROJECT_ID !== "8b898b94-7bca-4a34-af28-8f114d776825" ||
       env.RAILWAY_ENVIRONMENT_NAME !== "production") throw new Error("AI_RUNTIME_TARGET_MISMATCH");
@@ -64,16 +66,16 @@ async function productionReport(db, env = process.env) {
       return [model, input, output, new Date(validUntil).toISOString()];
     });
     const quoteFingerprint = require("node:crypto").createHash("sha256").update(JSON.stringify(quotes)).digest("hex");
-    return { result: shaMatches ? "PASS" : "FAIL", service, shaMatches, cluster: clusterId,
+    return { result: shaMatches ? "PASS" : "FAIL", service, releaseSha: deployedSha, shaMatches, cluster: clusterId,
       migrationsPending: 0, ...limits, quoteFingerprint, quotedModels: models,
       quoteCurrencyAndTax: "OPERATOR_ATTESTATION_REQUIRED", rollback: "RAILWAY_ATTESTATION_REQUIRED" };
   }, { timeout: 30000 });
 }
 
 function compareProductionReports(api, worker) {
-  return api?.service === "api" && worker?.service === "worker" && ["cluster", "daily", "monthlyMicroPln", "quoteFingerprint"].every(key => api[key] === worker[key]) &&
+  return api?.service === "api" && worker?.service === "worker" && ["releaseSha", "cluster", "daily", "monthlyMicroPln", "quoteFingerprint"].every(key => api[key] === worker[key]) &&
     [api, worker].every(report => report.result === "PASS" && report.shaMatches === true &&
-      report.cluster === clusterId && report.migrationsPending === 0 &&
+      report.cluster === clusterId && SHA_RE.test(report.releaseSha || "") && report.migrationsPending === 0 &&
       Number.isInteger(report.daily) && report.daily > 0 && report.daily <= 10000 &&
       /^\d{1,9}$/.test(report.monthlyMicroPln) && BigInt(report.monthlyMicroPln) > 0n &&
       BigInt(report.monthlyMicroPln) <= 500000000n && /^[a-f0-9]{64}$/.test(report.quoteFingerprint));
@@ -87,11 +89,12 @@ async function main(args) {
     console.log("AI_SHARED_BUDGET_PASS");
     return;
   }
-  if (args.length && (args.length !== 1 || args[0] !== "--production")) throw new Error("AI_BUDGET_ARGUMENT_INVALID");
+  if (args.length && (args.length !== 2 || args[0] !== "--production" || !SHA_RE.test(args[1])))
+    throw new Error("AI_BUDGET_ARGUMENT_INVALID");
   const db = require("../lib/prisma");
   try {
     if (args.length) {
-      const report = await productionReport(db);
+      const report = await productionReport(db, process.env, args[1]);
       console.log(JSON.stringify(report));
       if (report.result !== "PASS") process.exitCode = 1;
     } else {
@@ -102,7 +105,7 @@ async function main(args) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
-  const safe = /^(?:MISSING_OPENAI_(?:API_KEY|DAILY_REQUEST_LIMIT|MONTHLY_BUDGET_PLN|PRICE_BOUNDS_JSON)|AI_(?:DAILY_HEADROOM|MONTHLY_HEADROOM|DB_CLUSTER_MISMATCH|RUNTIME_TARGET_MISMATCH|MODEL_UNVERIFIED|SHARED_BUDGET_MISMATCH|BUDGET_ARGUMENT_INVALID)|MIGRATIONS_PENDING|MIGRATION_LEDGER_[A-Z_]+|PRODUCTION_BASELINE_MISSING)$/;
+  const safe = /^(?:MISSING_OPENAI_(?:API_KEY|DAILY_REQUEST_LIMIT|MONTHLY_BUDGET_PLN|PRICE_BOUNDS_JSON)|AI_(?:DAILY_HEADROOM|MONTHLY_HEADROOM|DB_CLUSTER_MISMATCH|RUNTIME_TARGET_MISMATCH|MODEL_UNVERIFIED|SHARED_BUDGET_MISMATCH|BUDGET_ARGUMENT_INVALID|EXPECTED_SHA_INVALID)|MIGRATIONS_PENDING|MIGRATION_LEDGER_[A-Z_]+|PRODUCTION_BASELINE_MISSING)$/;
   const code = error.code === "AI_PRICE_UNAVAILABLE" || error.code === "AI_BUDGET_CONFIGURATION" ? error.code : null;
   console.error(JSON.stringify({ result: "FAIL", reason: code || (safe.test(error.message) ? error.message : "AI_BUDGET_CHECK_FAILED") }));
   process.exitCode = 1;
