@@ -229,3 +229,14 @@ test("linked Telegram continues the exact WEB thread only in its verified compan
     userId: "linked", message: "Kontynuuj", id: "shared", organizationId: "a", sharedWebThread: true
   }]);
 });
+
+test("Telegram explains budget failures and suppresses them after unlinking", async () => {
+  const { send, bindings } = fixture();
+  const fail = () => {
+    throw new Error("private provider details", {
+      cause: Object.assign(new Error("internal limit"), { code: "AI_MONTHLY_BUDGET_LIMIT" })
+    });
+  };
+  assert.match((await send("Pytanie", { chat: fail })).text, /Miesięczny budżet AI/);
+  assert.equal(await send("Pytanie", { chat: () => { bindings.delete("42"); fail(); } }), null);
+});

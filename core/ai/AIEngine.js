@@ -14,7 +14,7 @@ class AIEngine {
         if (!this._client) {
             const apiKey = process.env.OPENAI_API_KEY;
             if (!apiKey) {
-                throw new Error("OPENAI_API_KEY is required to execute AI requests.");
+                throw Object.assign(new Error("OPENAI_API_KEY is required to execute AI requests."), { code: "AI_CREDENTIAL_MISSING" });
             }
             this._client = new OpenAI({ apiKey, ...openAIRequestPolicy() });
         }

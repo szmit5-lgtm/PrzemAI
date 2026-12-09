@@ -16,6 +16,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # P1 ledger tests compare historical Git objects.
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -23,6 +25,6 @@ jobs:
       - name: Test document reporting without external dependencies
         run: node --test tests/document-service.test.js
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Run backend unit tests
         run: npm test

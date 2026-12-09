@@ -14,12 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # P1 ledger tests compare historical Git objects.
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Generate Prisma client
         run: npx prisma generate
       - name: Run unit tests
