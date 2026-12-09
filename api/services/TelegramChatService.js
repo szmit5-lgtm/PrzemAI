@@ -1,5 +1,6 @@
 "use strict";
 
+const { describeFailure } = require("../../lib/aiFailure");
 const { createHash } = require("node:crypto");
 const { OrganizationError, OrganizationService } = require("./OrganizationService");
 
@@ -118,8 +119,12 @@ async function handleChat({ db, msg, text, userId, telegramUserId, isStillLinked
       { organizationId, channel, requestId, ...(attachment && { attachment }), ...(shared && { sharedWebThread: true }) });
   } catch (error) {
     if (shared && error.status === 403) return "Nie znaleziono rozmowy WWW w wybranym zakresie.";
-    console.error("[TelegramChat] Shared chat failed", error?.name || "Error");
-    return CHAT_ERROR;
+    const failure = describeFailure(error);
+    console.error("[TelegramChat] Shared chat failed", failure?.code || error?.name || "Error");
+    if (!await isStillLinked() || ((await getSelection())?.organizationId ?? null) !== organizationId)
+      return null;
+    if (!await hasAccess(organizations, userId, organizationId)) return NO_ACCESS;
+    return failure?.message || CHAT_ERROR;
   }
 
   // Authorization can change while the model or General Agent is running.

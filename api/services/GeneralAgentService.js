@@ -1,5 +1,6 @@
 "use strict";
 
+const { describeFailure } = require("../../lib/aiFailure");
 const prisma = require("../../lib/prisma");
 const AIEngine = require("../../core/ai/AIEngine");
 const { getAgentDefinition } = require("../../lib/agentCatalog");
@@ -35,11 +36,6 @@ const STATUS = /^(?:agenci )?(?:status|wynik\w*|co z wynikami|pokaz wyniki)(?: |
 const CONTINUATION = /^(?:a |doprecyzuj\b|rozwin\b|kontynuuj\b|porownaj wyniki\b|co z tym\b|co dalej\b|na podstawie poprzedni\w*\b)/;
 const STALE_MS = 90 * 1000;
 const MAX_OUTPUT_TOKENS = 1000;
-const AI_LIMIT_MESSAGES = new Map([
-  ["AI_DAILY_REQUEST_LIMIT", "Dzienny limit żądań AI został wyczerpany."],
-  ["AI_MONTHLY_BUDGET_LIMIT", "Miesięczny budżet AI został wyczerpany."],
-  ["AI_PRICE_UNAVAILABLE", "Brak aktualnej wyceny modelu AI."]
-]);
 const LABEL = {
   TODO: "w kolejce", IN_PROGRESS: "w toku", DONE: "gotowe", ERROR: "błąd"
 };
@@ -255,8 +251,11 @@ class GeneralAgentService {
       }
     } catch (error) {
       result = null;
-      const code = error?.cause?.code || error?.code;
-      if (AI_LIMIT_MESSAGES.has(code)) failureCode = code;
+      const failure = describeFailure(error);
+      if (failure) {
+        failureCode = failure.code;
+        console.error("[GeneralAgent] Delegated task failed", failure.code);
+      }
     }
 
     await this.db.task.updateMany({
@@ -279,7 +278,7 @@ class GeneralAgentService {
         status: task.status,
         heading: label + " — " + (LABEL[task.status] || task.status),
         result: task.status === "DONE" ? redactText(task.metadata.result, 3000)
-          : task.status === "ERROR" ? AI_LIMIT_MESSAGES.get(task.metadata.failureCode) : ""
+          : task.status === "ERROR" ? describeFailure({ code: task.metadata.failureCode })?.message : ""
       };
     }));
     const pending = parts.some(part => ["TODO", "IN_PROGRESS"].includes(part.status));

@@ -1,3 +1,4 @@
+const { describeFailure } = require("../../lib/aiFailure");
 const ChatService = require("../services/ChatService");
 
 class ChatController {
@@ -78,7 +79,15 @@ class ChatController {
         catch (err) {
 
             const status = { GENERAL_RATE_LIMIT: 429, CHAT_REQUEST_CONFLICT: 409 }[err?.code];
+            const failure = describeFailure(err);
+            if (failure) {
+                res.set("Cache-Control", "private, no-store");
+                console.error("[ChatController]", failure.code);
+                return res.status(failure.status).json({ success: false, code: failure.code, error: failure.message });
+            }
             if (err?.status === 403) return res.status(403).json({ success: false, error: "Brak dostępu do spółki." });
+            if (err?.code === "CHAT_CONVERSATION_NOT_FOUND")
+                return res.status(404).json({ success: false, error: "Rozmowa nie istnieje." });
             if (status) return res.status(status).json({ success: false, error: err.message });
             console.error("[ChatController]", err?.name || "Error");
 

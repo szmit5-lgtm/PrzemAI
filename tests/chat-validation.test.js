@@ -80,3 +80,18 @@ test("chat rejects invalid company scope before dispatch", async () => {
   assert.equal(res.statusCode, 400);
   assert.equal(service.calls.length, 0);
 });
+
+test("WWW returns the shared AI policy failure without exposing provider details", async () => {
+    const original = service.chat;
+    try {
+        service.chat = async () => { throw new Error("transport details", {
+            cause: Object.assign(new Error("internal configuration"), { code: "AI_BUDGET_CONFIGURATION" })
+        }); };
+        const res = response();
+        await controller.chat({ user: { id: "operator" }, body: { message: "Cześć" } }, res);
+        assert.equal(res.statusCode, 503);
+        assert.equal(res.body.code, "AI_BUDGET_CONFIGURATION");
+        assert.match(res.body.error, /Konfiguracja limitów AI/);
+        assert.equal(res.headers["Cache-Control"], "private, no-store");
+    } finally { service.chat = original; }
+});

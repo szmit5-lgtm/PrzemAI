@@ -24,3 +24,45 @@ test("release budget verifies a three-part plan without calling OpenAI", async (
   await assert.rejects(checkBudget(db, { ...env, OPENAI_API_KEY: "" }), /MISSING_OPENAI_API_KEY/);
   await assert.rejects(checkBudget(db, { ...env, OPENAI_PRICE_BOUNDS_JSON: "{}" }), { code: "AI_PRICE_UNAVAILABLE" });
 });
+
+test("the approved gross ceiling is configurable up to 500 PLN and fails closed above it", () => {
+  const { monthlyLimit, dailyLimit } = require("../lib/openAIRequestPolicy");
+  assert.equal(monthlyLimit("500"), 500000000n);
+  assert.equal(monthlyLimit("499.99"), 499990000n);
+  assert.throws(() => monthlyLimit("500.01"), { code: "AI_BUDGET_CONFIGURATION" });
+  assert.throws(() => dailyLimit("invalid"), { code: "AI_BUDGET_CONFIGURATION" });
+});
+
+test("the OpenAI SDK wraps the local configuration failure without sending a request", async () => {
+  const OpenAI = require("openai");
+  const { openAIRequestPolicy, monthlyLimit } = require("../lib/openAIRequestPolicy");
+  const { describeFailure } = require("../lib/aiFailure");
+  const client = new OpenAI({
+    apiKey: "synthetic",
+    ...openAIRequestPolicy({
+      limit: () => 1,
+      monthly: () => monthlyLimit("501"),
+      fetchRequest: () => assert.fail("Invalid configuration must not reach OpenAI")
+    })
+  });
+  await assert.rejects(client.responses.create({ model: "gpt-5.5", input: "synthetic" }), error => {
+    assert.equal(error.constructor.name, "APIConnectionError");
+    assert.equal(describeFailure(error)?.code, "AI_BUDGET_CONFIGURATION");
+    return true;
+  });
+});
+
+test("zero budget and malformed prices fail without reservations or provider requests", async () => {
+  const { openAIRequestPolicy } = require("../lib/openAIRequestPolicy");
+  const options = { limit: () => 1, monthly: () => 500000000n, priceBounds: "{",
+    db: { $transaction: () => assert.fail("no reservation") },
+    fetchRequest: () => assert.fail("no provider request") };
+  const url = "https://api.openai.com/v1/responses";
+  const request = { method: "POST", body: JSON.stringify({
+    model: "gpt-5.5", max_output_tokens: 10,
+    input: [{ role: "user", content: [{ type: "input_text", text: "test" }] }]
+  }) };
+  await assert.rejects(openAIRequestPolicy(options).fetch(url, request), { code: "AI_PRICE_UNAVAILABLE" });
+  await assert.rejects(openAIRequestPolicy({ ...options, monthly: () => 0n }).fetch(url, request),
+    { code: "AI_MONTHLY_BUDGET_LIMIT" });
+});
