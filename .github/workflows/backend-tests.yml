@@ -23,6 +23,6 @@ jobs:
       - name: Test document reporting without external dependencies
         run: node --test tests/document-service.test.js
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Run backend unit tests
         run: npm test
