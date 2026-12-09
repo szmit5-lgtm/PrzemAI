@@ -66,3 +66,16 @@ test("zero budget and malformed prices fail without reservations or provider req
   await assert.rejects(openAIRequestPolicy({ ...options, monthly: () => 0n }).fetch(url, request),
     { code: "AI_MONTHLY_BUDGET_LIMIT" });
 });
+
+test("production reports reject drift, incorrect SHA or cluster, and ceilings above 500 PLN", () => {
+  const { compareProductionReports } = require("../scripts/check-ai-release-budget");
+  const api = { result: "PASS", shaMatches: true, cluster: "7673220878021664822",
+    migrationsPending: 0, daily: 100, monthlyMicroPln: "500000000", quoteFingerprint: "a".repeat(64) };
+  assert.equal(compareProductionReports(api, { ...api }), true);
+  for (const change of [{ daily: 99 }, { quoteFingerprint: "b".repeat(64) }, { shaMatches: false },
+    { cluster: "7708100274115854395" }, { migrationsPending: 1 }]) {
+    assert.equal(compareProductionReports(api, { ...api, ...change }), false);
+  }
+  assert.equal(compareProductionReports({ ...api, monthlyMicroPln: "500000001" },
+    { ...api, monthlyMicroPln: "500000001" }), false);
+});
