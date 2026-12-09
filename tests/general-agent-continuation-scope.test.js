@@ -36,3 +36,27 @@ test("an investment continuation does not reuse old instructions or results afte
   assert.equal(writes[0].data.status, "DONE");
   assert.deepEqual(writes[0].data.metadata.investmentIds, ["allowed"]);
 });
+
+test("a multi-agent plan keeps authorized results, hides revoked sources, and explains budget refusal", async () => {
+  const task = (agentKey, status, extra) => ({ status, metadata: { agentKey, ...extra } });
+  const rows = [
+    task("financial", "DONE", { result: "Dostępny bilans", financialSources: { invoices: true, bank: false } }),
+    task("investment", "DONE", { result: "Ukryta inwestycja", investmentIds: ["revoked"] }),
+    task("document", "ERROR", { failureCode: "AI_MONTHLY_BUDGET_LIMIT" })
+  ];
+  const agent = new GeneralAgentService({
+    db: { task: { findMany: async ({ where }) => {
+      assert.equal(where.userId, "u");
+      assert.deepEqual(where.AND.map(entry => entry.metadata.equals), ["thread", "company", "plan"]);
+      return rows;
+    } } },
+    ai: { ask: () => assert.fail("Reading a plan must not invoke AI") }
+  });
+  agent.sources = { authorize: async ({ investmentIds }) => !investmentIds?.includes("revoked") };
+  const report = await agent.readPlan({ userId: "u", conversationId: "thread", organizationId: "company" }, "plan");
+  assert.match(report.answer, /Dostępny bilans/);
+  assert.match(report.answer, /brak dostępu/);
+  assert.match(report.answer, /Miesięczny budżet AI/);
+  assert.doesNotMatch(report.answer, /Ukryta inwestycja/);
+  assert.equal(report.pending, false);
+});
