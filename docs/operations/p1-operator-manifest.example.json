@@ -1,0 +1,47 @@
+{
+  "migratorScript": "/approved/release-tools/scripts/rolloutP1.js",
+  "migratorCheckout": "/approved/candidate-source",
+  "stageWorkerService": "3fdad42e-10fc-4408-a901-df94bb416285",
+  "stageApiHost": "",
+  "rollbackStageService": "",
+  "rollbackStageDeployment": "",
+  "stageWebHost": "",
+  "stageWebId": "",
+  "stageWebProjectId": "",
+  "productionWebHost": "przem-hhvdizvx2-przem-ai.vercel.app",
+  "productionWebId": "",
+  "productionWebProjectId": "",
+  "rollbackWebHost": "",
+  "rollbackWebId": "",
+  "rollbackWebSha": "",
+  "baselineApi": "",
+  "baselineWorker": "",
+  "smokeApi": "",
+  "smokeWeb": "",
+  "evidence": {
+    "candidate": "09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7",
+    "backup": {
+      "cluster": "7673220878021664822",
+      "database": "railway",
+      "id": "",
+      "expiresAt": "",
+      "restoreVerified": false
+    },
+    "rollbackImage": {
+      "revision": "f04909be965db59b4f163cee8812816ab4fb5014",
+      "source": "",
+      "railwayPullVerified": false,
+      "postMigrationVerified": false
+    },
+    "stage": {
+      "cluster": "7708100274115854395",
+      "isolated": false,
+      "webSmokePassed": false,
+      "workerGuardPassed": false
+    },
+    "productionTargetsVerified": false,
+    "singleMigrationEntryPoint": false,
+    "noOutboundOrAi": false,
+    "productionCiPassed": false
+  }
+}

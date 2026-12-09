@@ -31,6 +31,7 @@ param(
     [Parameter(ParameterSetName = "Diagnostic")][switch]$DiagnoseMigrationLedger,
     [ValidatePattern('^[0-9a-f]{40}$')][string]$RecordedProductionCommit = '198d58c5b96c3cde83424280443ed62d9be7cb0f',
     [switch]$Cloud,
+    [Parameter(ParameterSetName = "Rehearsal")][string]$BackupArchivePath,
     [string]$ReceiptPath
 )
 
@@ -53,6 +54,8 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) "przemai-p1-$runId"
 $localUrl = "postgresql://postgres@127.0.0.1:5432/${database}?schema=public"
 $started = $false
 $built = $false
+$backupCreated = $false
+$backupVerified = $false
 $phase = 'prerequisites'
 
 function Start-Tool($Command, [string[]]$Arguments, [hashtable]$Environment = @{}, [switch]$InputStream) {
@@ -344,8 +347,27 @@ function Copy-Database([hashtable]$Connection) {
             Start-Tool $pgDump @('-w', '--format=custom', '--no-owner', '--no-privileges', '--lock-wait-timeout=5000') $Connection
         }
         $sourceError = $source.StandardError.ReadToEndAsync()
-        $stream = $source.StandardOutput.BaseStream.CopyToAsync($target.StandardInput.BaseStream)
-        [void]$stream.WaitAsync([TimeSpan]::FromSeconds($TimeoutSeconds)).GetAwaiter().GetResult()
+        $timeout = [TimeSpan]::FromSeconds($TimeoutSeconds)
+        if ($BackupArchivePath) {
+            $archive = [IO.File]::Open($BackupArchivePath, [IO.FileMode]::CreateNew,
+                [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            $script:backupCreated = $true
+            try {
+                [void]$source.StandardOutput.BaseStream.CopyToAsync($archive).WaitAsync($timeout).GetAwaiter().GetResult()
+                if (!$source.WaitForExit(10000) -or $source.ExitCode -ne 0 -or $archive.Length -eq 0) {
+                    throw [P1PreflightException]::new('BACKUP_EXPORT_FAILED')
+                }
+                $archive.Flush($true)
+                $archive.Position = 0
+                $script:backupHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($archive)).ToLowerInvariant()
+                $archive.Position = 0
+                [void]$archive.CopyToAsync($target.StandardInput.BaseStream).WaitAsync($timeout).GetAwaiter().GetResult()
+            } finally {
+                $archive.Dispose()
+            }
+        } else {
+            [void]$source.StandardOutput.BaseStream.CopyToAsync($target.StandardInput.BaseStream).WaitAsync($timeout).GetAwaiter().GetResult()
+        }
         $target.StandardInput.Close()
         if (!$source.WaitForExit(10000) -or !$target.WaitForExit($TimeoutSeconds * 1000) -or
             $source.ExitCode -ne 0 -or $target.ExitCode -ne 0) { throw [P1PreflightException]::new('COPY_FAILED') }
@@ -368,6 +390,11 @@ function Invoke-Isolated([string[]]$Arguments, [switch]$Check) {
 }
 
 try {
+    $phase = 'backup-destination'
+    if ($BackupArchivePath -and (!$ProductionSshSource -or $Cloud -or !$ReceiptPath -or
+        ![IO.Path]::IsPathFullyQualified($BackupArchivePath))) {
+        throw [P1PreflightException]::new('BACKUP_REQUIRES_OPERATOR_SSH_ABSOLUTE_PATH_AND_RECEIPT')
+    }
     $psql = (Get-Command psql -CommandType Application | Select-Object -First 1).Source
     $railway = (Get-Command $RailwayCli -CommandType Application | Select-Object -First 1).Source
     if ((Invoke-Tool $psql @('--version')) -notmatch ('^psql \(PostgreSQL\) ' + $PostgresMajor + '\.')) {
@@ -680,8 +707,14 @@ USER node
         pendingBefore = @($before.pending); queuesBefore = $before.queues; queuesAfter = $after.queues
         coreRowCountsPreserved = $true
         productionChanged = $false
-    } | ConvertTo-Json -Depth 8
+    }
+    if ($BackupArchivePath) {
+        $receipt.backupArchiveSha256 = $backupHash
+        $receipt.backupRestoreVerified = $true
+    }
+    $receipt = $receipt | ConvertTo-Json -Depth 8
     if ($ReceiptPath) { New-Item -ItemType File -Path $ReceiptPath -Value $receipt | Out-Null }
+    $backupVerified = $true
     Write-Output $receipt
 } catch {
     # External errors may contain URLs, credentials, SQL or personal data.
@@ -690,6 +723,9 @@ USER node
     $type = $_.Exception.GetType().Name
     throw "P1_PREFLIGHT_BLOCKED [$phase] line=$line type=$type $reason"
 } finally {
+    if ($backupCreated -and !$backupVerified) {
+        try { Remove-Item -LiteralPath $BackupArchivePath -Force } catch { Write-Warning 'Cleanup required for incomplete backup archive' }
+    }
     if ($started) {
         try { $null = Invoke-Tool $docker @('rm', '-f', '-v', $container) } catch { Write-Warning "Cleanup required for local container $container" }
     }

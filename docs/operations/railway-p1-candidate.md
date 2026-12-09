@@ -134,3 +134,190 @@ pwsh -NoProfile -File .\scripts\Invoke-RailwayP1.ps1 -Candidate fd8abc556f5fb8c7
 ```
 
 Skrypt potwierdza powiązania i różne identyfikatory klastrów, a następnie przesyła binarne archiwum bez zapisu pliku, bez TTY, do izolowanego `pg_restore`. Odrzuca niezgodną wersję źródła i nieudany eksport lub import. Na kopii sprawdza rejestr migracji, kolejki, powiązanie Dekoniki oraz zachowanie liczby użytkowników, spółek, członkostw i dokumentów finansowych. Raport potwierdza te kontrole próby. Wdrożenie wymaga także potwierdzenia testów funkcjonalnych, autoryzacji między spółkami oraz gotowości obrazu rollbacku według procedury P1.
+
+## Rollout po próbie na rzeczywistej kopii
+
+Operator zgłosił PASS dla fd8abc556f5fb8c76f8abe19eb5fe3add15be1f3 z 30 listopada 2026 o 23:29:51 czasu polskiego. Raport obejmuje 7 migracji, puste kolejki w obu kontrolach i zachowanie liczebności kluczowych tabel. Skrypt usunął próbny klaster. Przed przełączeniem potrzebny jest odrębny, aktualny i dostępny punkt odtworzenia produkcji.
+
+### Kontrola odczytowa i artefakt
+
+W istniejącej zalogowanej sesji PowerShell z Railway, Vercel, GitHub CLI i lokalnym Dockerem:
+
+    git pull --ff-only origin release/przemai-p1-candidate
+    if ($LASTEXITCODE -eq 0) {
+        pwsh -NoProfile -File .\scripts\Test-P1Rollout.ps1 -RailwayCli $railwayExe -ReceiptPath (Read-Host 'Ścieżka raportu PASS z 30.11, 23:29') -WwwProductionUrl (Read-Host 'Istniejąca domena HTTPS produkcyjnego WWW')
+    }
+
+Skrypt listuje obecne deploymenty, sprawdza powiązanie raportu z kandydatem, pobiera sprawdzony obraz rollbacku z CI, sprawdza wewnętrzne SHA-256, ładuje go wyłącznie do lokalnego Dockera i sprawdza etykietę rewizji. Spisz aktualne ID i SHA wszystkich usług oraz istniejący mechanizm wdrożenia i powrotu do obrazu rollbacku w Railway. Lokalny docker load nie zapewnia dostępności obrazu dla Railway.
+
+W Railway sprawdź **respectful-light → production → wolumen Postgres → Backups**. Zapisz identyfikator, datę, retencję i wskazywany wolumen istniejącej ważnej kopii. Potwierdź udokumentowaną możliwość odtworzenia do osobnego klastra przy obecnym budżecie. Próba SSH dowodzi odtworzenia logicznego dumpu na kopii. Odtworzenie konkretnej migawki Railway pozostaje osobną kontrolą. Gdy brakuje trwałego punktu odtworzenia lub ścieżki rollbacku, zakończ przed zatrzymaniem usług. Nie przywracaj kopii nad działającą bazą.
+
+### Przełączenie
+
+**Zatrzymaj rollout starego SHA.** Worker w fd8abc5 korzysta z preflightu z porównaniem surowego SHA-256 i odrzuci znane wpisy CRLF. Wynik próby pochodzi z poprawionych narzędzi 09acc2d. Przed przełączeniem zatwierdź 09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7 jako wspólny SHA API, WWW i workera. Sprawdzono w Git, że zmiany między tymi SHA obejmują narzędzia wydania, testy i dokumentację, a bajty migracji i kod aplikacji są identyczne. Stage tego SHA i sprawdź start z bramką workera oraz aktualny punkt odtworzenia. Raport dla fd8abc5 dokumentuje wykonaną próbę, a nie zatwierdzenie nowego SHA.
+
+
+Wcześniej potwierdź okno, izolację ruchu przychodzącego, wyłączenie wysyłki i harmonogramów, budżety AI oraz produkcyjne źródła Railway i Vercel. Przygotuj zweryfikowany checkout kandydata na istniejącym prywatnym hoście migratora z zainstalowanymi zależnościami i zaufanym dostępem do bazy. Polecenia korzystają z lokalnych zmiennych operatora wskazujących istniejące zasoby. Zatrzymaj się przy braku któregokolwiek z nich.
+
+1. Wstrzymaj ruch i zakończ cykl obecnego workera zgodnie z procedurą P0. Potwierdź zerową liczbę aktywnych replik we wszystkich regionach i brak uruchomionych zadań na **aktualnej produkcji**, następnie zatrzymaj poprzednie API na czas migracji. Zapisz ID starych deploymentów.
+2. Na zatwierdzonym hoście migratora ustaw zmienne kontrolne EXPECTED_DATABASE_NAME i EXPECTED_WHATSAPP_PHONE_NUMBER_ID w procesie zgodnie z procedurą. Potwierdź klaster 7673220878021664822 przez to samo zaufane połączenie. Wykonaj jednokrotnie z dokładnego checkoutu kandydata:
+
+       if ((git rev-parse HEAD) -cne '09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7') { throw 'Nieprawidłowy SHA migratora' }
+       node scripts/preflightP1.js before
+       if ($LASTEXITCODE -ne 0) { throw 'Preflight before failed' }
+       & .\node_modules\.bin\prisma migrate deploy
+       if ($LASTEXITCODE -ne 0) { throw 'Migracja zatrzymana. Zachowaj log' }
+       node scripts/preflightP1.js after
+       if ($LASTEXITCODE -ne 0) { throw 'Preflight after failed' }
+
+   Publiczny endpoint odrzucił verify-full. Wymagany jest zweryfikowany prywatny dostęp migratora. Przed wykonaniem potwierdź też, że wdrożenie API nie uruchomi drugiej migracji automatycznie.
+3. Wdróż API z czystego checkoutu kandydata do istniejącej usługi. Potwierdź, że Railway pobiera katalog główny tego checkoutu i uruchamia właściwy start. W osobnej sesji z istniejącą tożsamością Railway:
+
+       $project = '8b898b94-7bca-4a34-af28-8f114d776825'
+       if ((git rev-parse HEAD) -cne '09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7' -or (git status --porcelain)) { throw 'Wymagany czysty checkout P1' }
+       & $railwayExe whoami
+       if ($LASTEXITCODE -ne 0) { throw 'Brak sesji Railway' }
+       & $railwayExe up --ci --project $project --environment production --service PrzemAI --path-as-root (Get-Location).Path
+       if ($LASTEXITCODE -ne 0) { throw 'Błąd wdrożenia API' }
+       & $railwayExe deployment list --project $project --environment production --service PrzemAI --limit 3
+
+   Potwierdź ukończenie wdrożenia, pochodzenie artefaktu i health. Odpowiedź po buildzie nie poświadcza działającego API.
+4. Promuj wyłącznie już sprawdzony deployment Vercel wskazujący dokładny SHA kandydata i właściwy produkcyjny origin API. Zmienna $VerifiedVercelDeploymentUrl to adres zatwierdzonego deploymentu z projektu przem-ai. Ustaw PRZEMAI_SMOKE_API i PRZEMAI_SMOKE_WEB na zaufane adresy HTTPS bez ścieżek.
+
+       vercel inspect $VerifiedVercelDeploymentUrl
+       if ($LASTEXITCODE -ne 0) { throw 'Niezweryfikowane wdrożenie WWW' }
+       # Po potwierdzeniu SHA, projektu i originu API:
+       vercel promote $VerifiedVercelDeploymentUrl
+       if ($LASTEXITCODE -ne 0) { throw 'Promocja WWW nie powiodła się' }
+       node scripts/preflightP1.js smoke
+       if ($LASTEXITCODE -ne 0) { throw 'Smoke API lub WWW nie przeszedł' }
+
+   Samo scalenie PR #114 do main może uruchomić inne wdrożenie WWW.
+5. Przy wciąż zatrzymanych replikach workera potwierdź start command node scripts/startGuardedP1Worker.js i jego niezbędną konfigurację z sekcji o kolejce. Wdróż ten sam czysty checkout do PrzemAI-worker-production poleceniem z kroku API z nazwą workera. Po potwierdzeniu SHA i braku drugiego workera uruchom jedną replikę w istniejącym regionie potwierdzonym przez operatora:
+
+       & $railwayExe scale --project $project --environment production --service PrzemAI-worker-production "$($VerifiedWorkerRegion)=1"
+       if ($LASTEXITCODE -ne 0) { throw 'Nie udało się uruchomić jednej repliki' }
+       & $railwayExe deployment list --project $project --environment production --service PrzemAI-worker-production --limit 3
+
+   Zweryfikuj start z bramką bezpieczeństwa, pierwszy cykl i brak duplikacji przed wznowieniem ruchu. Jeśli Railway nie zachowuje zerowej liczby replik podczas wdrożenia obrazu albo nie ma istniejącej zatwierdzonej konfiguracji startowej, zakończ przed wdrożeniem workera.
+
+### Kontrola powdrożeniowa bez wysyłki
+
+| Obszar | Kryterium zaliczenia |
+| --- | --- |
+| API i WWW | Health, odmowa anonimowego czatu, działające logowanie i strony Meta oraz udokumentowany ten sam SHA usług. |
+| General Agent | Otwórz wcześniej zapisaną rozmowę i zakończony plan. Sprawdź widoczność ról oraz uprawnionych danych. Wykonanie nowego planu i pamięci weryfikuje CI z mockiem AI. |
+| Finanse | Porównaj zapisane salda bieżącego/VAT, agregaty KSeF i daty z wcześniejszym stanem. Nie uruchamiaj synchronizacji banku ani KSeF. |
+| Inwestycje i izolacja | Na istniejących kontach sprawdź otwarcie przypisanej inwestycji i odmowę dla nieprzypisanej inwestycji lub innej spółki. Powtórz odczyt finansów bez dostępu finansowego. |
+| Telegram | Sprawdź istniejące powiązanie i widoczność uprawnionej rozmowy oraz odmowę odczytu obcego wątku. Przygotowanie odpowiedzi i deduplikację sprawdza CI z mockiem. |
+| WhatsApp | Sprawdź autoryzowany odczyt istniejących rozmów i status usługi oraz domyślnie wyłączoną automatyczną wysyłkę. Podpis webhooka, statusy i deduplikację sprawdza CI z mockiem Meta. |
+| Worker | Dokładnie jedna replika i prawidłowy komunikat preflight oraz pierwszy cykl. Brak podwójnego pobrania i nieoczekiwanych wywołań integracji. |
+
+Przy błędzie zatrzymaj wznawianie ruchu. Zachowaj wykonane migracje. Przywracaj wyłącznie zweryfikowany obraz f04909be i poprzednie zgodne wdrożenie WWW po potwierdzeniu zabezpieczeń AI, kanałów i kolejki dla rollbacku.
+
+### Odczyt pozostałych dowodów po sprawdzeniu artefaktu
+
+Gdy Test-P1Rollout.ps1 już pozytywnie zweryfikował raport i obraz, użyj poniższego bloku zamiast ponownie pobierać artefakt lub odtwarzać kopię:
+
+    git pull --ff-only origin release/przemai-p1-candidate
+    if ($LASTEXITCODE -eq 0) {
+        pwsh -NoProfile -File .\scripts\Get-P1RolloutEvidence.ps1 -RailwayCli $railwayExe -SshIdentityFile "$HOME\.ssh\id_ed25519"
+    }
+
+Skrypt zwraca jedynie wybrane identyfikatory deploymentów, znane SHA, statusy i wyniki bramek. Staging API jest potwierdzony tylko przy dokładnym SHA i statusie SUCCESS. P1_DB_SOCKET_ONLY oznacza zweryfikowany odczyt produkcyjnej bazy z lokalnego gniazda w usługowym kontenerze Postgres. Do sprawdzenia istniejącego checkoutu migratora na tym kontenerze przekaż jego zatwierdzoną ścieżkę w -MigratorCheckoutPath. Nawet przy dostępnym checkoutcie potwierdź zgodność konfiguracji Prisma z tym samym zaufanym połączeniem przed migracją. Żadne polecenie skryptu nie publikuje obrazu, nie tworzy backupu ani nie zmienia usług.
+
+Trzy dalsze dowody muszą pochodzić z istniejącej konfiguracji operatorskiej: punkt odtworzenia z panelu Backups właściwego wolumenu i udokumentowana ścieżka odzyskania, przetestowana możliwość startu zweryfikowanego obrazu rollbacku w Railway oraz działające staging WWW i worker, jeżeli istnieje tam uzgodniony cel dla workera. Sama obecność SHA w historii Railway nie dowodzi aktualnej dostępności obrazu. Jeżeli nie ma ścieżki bez dodatkowych kosztów, zatrzymaj przełączenie.
+
+### Izolowany staging API
+
+Z zalogowanego PowerShell można wykonać wdrożenie zatwierdzonego SHA w istniejącym izolowanym API:
+
+    git pull --ff-only origin release/przemai-p1-candidate
+    if ($LASTEXITCODE -eq 0) {
+        pwsh -NoProfile -File .\scripts\Invoke-P1StagingApi.ps1 -RailwayCli $railwayExe -SshIdentityFile "$HOME\.ssh\id_ed25519"
+    }
+
+Skrypt celuje w usługę 1f155ed3-d2b7-4d65-b476-c040d02d8fa6 w środowisku 64404202-9c65-4076-a917-111e6448281a. Sprawdza działający deployment, prywatny endpoint, rzeczywisty stagingowy identyfikator klastra i odcięte integracje. Następnie Railway wdraża przypięty commit z istniejącego źródła, bez zmiany śledzonej gałęzi. Skrypt czeka na dokładny SHA i status SUCCESS, potem sprawdza health, klaster i wpisy siedmiu migracji P1 w nowej replice. Jeśli rejestr jest niegotowy, skrypt kończy się błędem bez uruchamiania migracji. Przed uruchomieniem potwierdź dostępny limit obecnego planu oraz brak oczekujących zmian konfiguracji stagingu. Skrypt nie tworzy usług i nie dotyka produkcji.
+
+W istniejącej sesji operatora można zapisać logiczną kopię bez nowej usługi. Do sprawdzonego polecenia próby z `-ProductionSshSource` dodaj `-BackupArchivePath` ze ścieżką absolutną do nowego pliku w zatwierdzonym, szyfrowanym katalogu o ograniczonym dostępie oraz `-ReceiptPath` do nowego raportu. Kopia zawiera dane produkcyjne. Wybierz wcześniej zatwierdzone miejsce z retencją i ograniczonym dostępem, poza repozytorium i katalogami synchronizowanymi z usługami konsumenckimi. Skrypt tworzy plik bez nadpisywania, odtwarza te same bajty w klastrze bez dostępu do sieci, a po udanym odtworzeniu i migracji zapisuje `backupArchiveSha256` oraz `backupRestoreVerified`. Gdy próba kończy się błędem, skrypt usuwa utworzony przez siebie plik. Po przerwaniu procesu z zewnątrz samodzielnie sprawdź, czy nie pozostał niepełny plik. Raport dotyczy logicznej kopii aplikacji bez ról i grantów klastra. Przed przełączeniem nadal obowiązuje weryfikacja procedury odzyskania i obrazu rollbacku w Railway.
+
+### Automat końcowego przełączenia
+
+`scripts/rolloutP1.js` jest sekwencerem wydania dla 09acc2d. Wywołuj go na istniejącym zatwierdzonym hoście migratora dysponującym połączeniem Prisma do lokalnego gniazda PostgreSQL i czystym checkoutem kandydata z zainstalowanymi zależnościami. Wymaga istniejącego bezpiecznego wstrzyknięcia DATABASE_URL, bez zapisywania wartości w skryptach, plikach dowodowych lub historii powłoki. Wstępny odczyt wykonaj przez `node scripts/rolloutP1.js probe-migrator /ścieżka/do/checkoutu`. Weryfikuje transport, klaster, rejestr siedmiu migracji i odczytuje liczniki kolejek przez Prisma. Nie uruchamia migracji. Ten tryb jest niezależny od integracji Railway i Vercel.
+
+Pełne polecenie operatorskie po podłączeniu zatwierdzonego adaptera to `node scripts/rolloutP1.js apply /ścieżka/do/checkoutu /ścieżka/do/adaptera.cjs 09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7`. W miejsce `apply` można użyć `check` i pominąć ostatni argument, aby wykonać kontrole bez zmian. Ustaw zaufane PRZEMAI_SMOKE_API i PRZEMAI_SMOKE_WEB jak wyżej. Adapter jest kodem operatorskim powiązanym z zatwierdzonymi celami. Zależy od realnej konfiguracji dostępu i nie jest jeszcze podłączony. Nie podstawiaj pliku z deklaracjami PASS.
+
+Adapter eksportuje funkcje asynchroniczne. Każda otrzymuje przypięte candidate, rollback, production i staging. Wymagania dla operacji:
+
+- `evidence` odczytuje aktualny stan, sprawdza dowody Railway i Vercel i zwraca obiekt w formacie sprawdzanym przez checkReleaseEvidence. Dowód logicznego backupu jest zachowany oddzielnie. Dowód migawki musi dotyczyć właściwego wolumenu i przywrócenia poza produkcją. Dowód rollbacku musi wskazywać digest pobieralnego obrazu sprawdzonego po migracji. Oba cele staging muszą być izolowane od produkcji i sprawdzone dla SHA kandydata.
+- `acquireLock` potwierdza istniejącą blokadę wdrożeń utrzymywaną przez zatwierdzony runner przez całe wykonanie. `quiesce` wstrzymuje ruch, harmonogramy, wysyłkę oraz AI i potwierdza zatrzymanie starego API i wszystkich replik workera. Operacje zwracają true po weryfikacji.
+- `deployApi`, `promoteWeb` i `startOneWorker` wykonują operacje na zweryfikowanych celach i zwracają odczytany SHA działającego wdrożenia. Sprawdzają blokady zewnętrznych efektów, komendy startowe i brak drugiej repliki. API wykonuje kontrolę powiązania Dekoniki i budżetu bez żądań AI.
+- `functionalSmoke` sprawdza istniejące rozmowy, finanse, inwestycje, izolację i pierwszy cykl workera bez wysyłki i płatnych wywołań. `resume` wznawia ruch po PASS, pozostawiając automatyczne odpowiedzi WhatsApp wyłączone. Obie operacje zwracają true po weryfikacji.
+- `contain` potwierdza odcięcie ruchu i workera po błędzie. `rollbackApps` przełącza na zweryfikowany obraz oraz poprzednie zgodne WWW i zwraca rzeczywistą rewizję uruchomionego obrazu. Rollback nie przywraca ruchu ani nie zmienia rejestru migracji. Przy niepełnym rejestrze wymagana jest operacja odzyskania przez operatora.
+
+Sekwencer porównuje rejestr przed i po natywnej migracji, potwierdza brak aktywnych zadań i zgodność liczników oczekujących zadań. Nie uruchamiaj go w trybie apply do czasu podłączenia i sprawdzenia powyższych operacji w autoryzowanym środowisku.
+
+### Windows z istniejącą sesją operatora
+
+Użyj `Invoke-P1Production.ps1` z PowerShell 7.4+ oraz zalogowanymi Railway i Vercel. Wskaż plik JavaScript z istniejącej instalacji Vercel CLI (zwykle `node_modules/vercel/dist/index.js` w katalogu zwróconym przez `npm root -g`, a dokładną ścieżkę wskazuje sekcja bin pakietu). Wymagana wersja obsługuje `vercel api`, `inspect --json` i `promote`. Nie aktualizuj planu usług ani poświadczeń.
+
+Zapisz lokalną kopię [szablonu](p1-operator-manifest.example.json) poza repozytorium i uzupełnij wyłącznie dowody bez sekretów. ID i SHA muszą pochodzić z konkretnych deploymentów, a nie z aliasów. Ustaw pola logiczne dopiero po samodzielnym potwierdzeniu odpowiednich kontroli z procedury. Potwierdź w Railway aktualną migawkę i ścieżkę odtworzenia do osobnego klastra, digest rzeczywiście uruchomionego obrazu rollbacku oraz istniejący staging worker z wyłączonymi integracjami. W Vercel sprawdź, że staging WWW łączy się wyłącznie ze staging API i zachowuje wymagane strony. Nie twórz brakujących usług w ramach tej procedury.
+
+W istniejącym produkcyjnym kontenerze Postgres wskazane ścieżki muszą prowadzić do zatwierdzonych narzędzi wydania i osobnego, czystego checkoutu 09acc2d z natywnymi zależnościami Prisma. Adapter sprawdza SHA-256 zdalnego skryptu. Migrator musi mieć już zaufaną konfigurację środowiska prowadzącą do lokalnego gniazda PostgreSQL. Dostęp SSH do gniazda nie zapewnia samoczynnie Node, Prisma ani checkoutu w tej usłudze.
+
+    pwsh -NoProfile -File .\scripts\Invoke-P1Production.ps1 -RailwayCli $railwayExe -VercelEntryPoint $vercelJs -ManifestPath $p1Manifest
+
+Tryb domyślny odpytuje obie platformy i prywatny migrator. Do odrębnego sprawdzenia migratora dodaj `-ProbeMigrator`. Do rozpoczęcia zatwierdzonego okna dopisz `-Apply` po PASS. Skrypt zatrzymuje się na interaktywnych bramkach, których CLI nie poświadcza, między innymi rzeczywistym zatrzymaniu replik, blokadzie ruchu i dostępności rollbacku Railway. Po błędzie utrzymuj przerwę serwisową. Automatyczna promocja poprzedniego WWW następuje dopiero po operatorskim przywróceniu i zweryfikowaniu obrazu Railway. Migracje pozostają w bazie.
+
+### Cztery pozostałe kontrole po przygotowaniu WWW produkcyjnego
+
+W lokalnej kopii manifestu ustaw `productionWebHost` na `przem-hhvdizvx2-przem-ai.vercel.app`. To gotowy artefakt do przyszłej promocji, więc wpisz osobny deployment w polach staging WWW. `stageApiHost` musi wskazywać istniejącą domenę Railway przypisaną do izolowanego staging API. `rollbackStageService` i `rollbackStageDeployment` wskazują istniejące udane uruchomienie obrazu rollbacku w izolowanym stagingu. Użyj dokładnego źródła obrazu z digestem w `evidence.rollbackImage.source`. Nie twórz nowej usługi w celu uzyskania PASS.
+
+    pwsh -NoProfile -File .\scripts\Invoke-P1Production.ps1 -RailwayCli $railwayExe -VercelEntryPoint $vercelJs -ManifestPath $p1Manifest -CheckRemaining
+
+Polecenie w trybie odczytu zwraca cztery niezależne wyniki. Nie wykonuje backupu, migracji, ponownego wdrożenia WWW ani promocji. Brak dowodu którejkolwiek bramki kończy się kodem błędu. Jeżeli Railway nie zwraca dokładnego źródła obrazu w metadanych wdrożenia lub Vercel nie zwraca reguł przekierowań, kontrola pozostaje otwarta. Sam HTTP 200 na WWW nie poświadcza izolacji. Dowód wdrożenia obrazu z właściwym digestem uzupełnia wcześniejszą próbę zgodności z bazą. Nie zastępuje testu odtworzenia ani akceptacji operatora. Te same cztery kontrole obowiązują przed `-Apply`.
+
+### Migrator z runtime na komputerze operatora
+
+`-LocalMigratorCheckout` wskazuje osobny, czysty checkout SHA 09acc2d z zainstalowanymi natywnymi zależnościami dla Windows. Skrypt pobiera z Railway konfigurację SSH dla Postgres w respectful-light, używa istniejącego zaufania klucza hosta OpenSSH i przekierowuje wyłącznie losowy port loopback na loopback portu 5432 kontenera. Operator podaje istniejące poświadczenia lokalnie w oknie PowerShell. Trafiają tylko do środowiska procesu na czas próby. Nie ma połączenia z publicznym portem PostgreSQL, zmiany TLS ani instalacji w kontenerze bazy. Prisma sprawdza aktualny klaster i adres serwera w transakcji tylko do odczytu. Jeżeli relay Railway odrzuci przekierowanie TCP albo PostgreSQL nie przyjmie połączenia na loopback, ta ścieżka pozostaje zablokowana.
+
+    pwsh -NoProfile -File .\scripts\Invoke-P1Production.ps1 -RailwayCli $railwayExe -VercelEntryPoint $vercelJs -ManifestPath $p1Manifest -LocalMigratorCheckout $p1Checkout -CheckRemaining
+
+Do sprawdzenia tylko tunelu i Prisma użyj `-ProbeMigrator` zamiast `-CheckRemaining`. Nie zastępuj rzeczywistego testu Prisma potwierdzeniem zestawienia samego SSH.
+
+Jeśli w izolowanym środowisku już istnieje dedykowany worker, użyj tego samego polecenia z `-PrepareStagingWorker` zamiast `-CheckRemaining` i bez `-LocalMigratorCheckout`. Operacja sprawdza istniejący proces i jego faktyczne połączenie z izolowanym klastrem przed wdrożeniem, pyta o potwierdzenie istniejącej konfiguracji i limitu, a po wdrożeniu ponownie sprawdza runtime. Brak usługi kończy procedurę przed wdrożeniem. Nie wskazuj usług oznaczonych jako staging w środowisku Railway production.
+
+### Worker passionate-learning i osobny preview Vercel
+
+Dla pustego `stageWorkerService` skrypt używa identyfikatora `3fdad42e-10fc-4408-a901-df94bb416285`. Deployment i SSH muszą potwierdzić właściwy projekt, izolowane środowisko oraz klaster `7708100274115854395`. Jeśli starszy manifest wskazuje inne ID, ustaw wskazane ID wprost. Tryb `-PrepareStagingWorker` ustawia SHA tylko na zweryfikowanej istniejącej usłudze.
+
+Jeśli staging WWW nie został jeszcze przygotowany, użyj `-PrepareStagingWebCheckout $stagingCheckout` zamiast `-CheckRemaining`, bez parametru lokalnego migratora. Checkout musi wskazywać 09acc2d i być połączony z istniejącym odrębnym projektem Vercel staging przez lokalny `.vercel/project.json`. W manifeście podaj ID obu projektów, istniejące WWW produkcyjne oraz domenę staging API. Skrypt sprawdza właściciela domeny w Railway, archiwizuje dokładny commit i po sprawdzeniu dostępnego limitu przez operatora buduje preview używając wyłącznie wskazanego staging API. Po weryfikacji metadanych i reguł przekierowań wypisuje wartości trzech pól stageWeb do manifestu. Gdy manifest zawiera już udany preview, skrypt sprawdza go bez kolejnej kompilacji. Jeśli któryś z istniejących zasobów lub dowodów jest niedostępny, procedura zatrzymuje się przed przełączeniem.
+
+Dla migratora `MIGRATOR_TUNNEL_OR_DATABASE_UNREACHABLE` i `MIGRATOR_TUNNEL_CONNECTION_CLOSED` wymagają weryfikacji forwarding w Railway i nasłuchu PostgreSQL na loopback. `MIGRATOR_DATABASE_AUTH_FAILED` oznacza odmowę uwierzytelnienia na połączeniu. `MIGRATOR_PRISMA_RUNTIME_MISSING_OR_INCOMPATIBLE` dotyczy zależności w czystym checkoutcie. Skrypt przekazuje wyłącznie kody, bez surowych błędów dostawcy.
+
+## Minimalne wydanie przez pre-deploy Railway
+
+Decyzja z 1 grudnia 2026. Ta sekwencja zastępuje eksperymentalną ścieżkę Invoke-P1Production.ps1 dla tego wydania. Kandydat to `09acc2d1674b1fb38b44c5a3d20d2ee0bd3fd1c7`. Wykorzystaj zgłoszone dowody CI, istniejący staging API, zaszyfrowany backup logiczny oraz sprawdzone odtworzenie i siedem migracji. Ponowna próba wymaga konkretnej różnicy w schemacie, źródle backupu lub użytej konfiguracji. Nie scalaj PR #114 na potrzeby przełączenia. Promocja WWW następuje niezależnie od śledzonej gałęzi.
+
+### Warunki rozpoczęcia
+
+| Bramka | Wymagany dowód |
+| --- | --- |
+| Źródło i projekt | Właściwe usługi produkcyjne API i workera w passionate-freedom, produkcyjny PostgreSQL w respectful-light; kontrola z rzeczywistej konfiguracji API musi dać klaster 7673220878021664822. Sprawdź bieżący stan rejestru migracji i zależności Prisma obrazu kandydata. |
+| Odzyskanie danych | Archiwum logiczne, zweryfikowany hash i odtworzenie mogą stanowić punkt odzyskania. Potwierdź dostępność i retencję archiwum, odtwarzalne role i granty, czas odtworzenia oraz akceptowalną utratę zapisów od czasu kopii. Jeśli ten odstęp jest za długi, przygotuj aktualny punkt odtworzenia w oknie po wstrzymaniu zapisów. Migawka Railway jest dodatkową opcją, jeśli zapewnia lepsze parametry odzyskania. |
+| Rollback aplikacji | Przed migracją wskaż niezmienne źródło sprawdzonego obrazu f04909be i udowodnij, że Railway może uruchomić z niego API oraz workera z właściwymi start commands. Użyj istniejącego zatwierdzonego rejestru i dostępnego środowiska lub sprawdzonego deploymentu z tym samym digestem. Gotowy rollback obejmuje zgodny poprzedni deployment Vercel. Stary produkcyjny API 198d58c nie spełnia wymogów izolacji po pojawieniu się danych P1. Kontener rollbacku ma usunięte zależności deweloperskie, więc sprawdź ścieżkę uruchomienia obrazu bez odziedziczonego npx prisma migrate deploy. |
+| Kontrola ruchu i kolejki | Utrzymaj istniejącą, zweryfikowaną blokadę zapisów i wstrzymaj integracje, harmonogramy oraz wysyłkę. Przed migracją sprawdź brak aktywnych zadań i replik starego workera oraz wyłącz możliwość wejścia klientów do starego API po zmianie schematu. Ustal sposób wznowienia ruchu i odczyt stanu także w scenariuszu nieudanego deployu. |
+| WWW i worker | Sprawdź metadane SHA istniejącego artefaktu Vercel, jego produkcyjny origin API oraz gotowy powrót aliasu. Worker musi mieć poprawny identyfikator klastra, sprawdzoną komendę startową z guardem, brak drugiej repliki i wyłączone efekty zewnętrzne w trakcie smoke. Bezczynna usługa stagingowa potwierdza wyłącznie dostępność zasobu. Nie używaj trzech usług z etykietą staging w środowisku production do ćwiczeń wymagających izolacji. |
+
+Drugi projekt Vercel, nowy worker staging i prywatny migrator to opcjonalne mechanizmy. W jednym projekcie Vercel ewentualny preview staging wymaga odrębnego deploymentu, zweryfikowanego originu API staging i sprawdzenia zakresu zmiennych Preview. Do tego wydania można użyć dowodów CI i staging API oraz zaplanować kontrolę funkcjonalną przy zamkniętym ruchu. Dodatkowy staging pełnego workera jest potrzebny, jeśli produkcyjna konfiguracja startowa lub zakres działania różnią się od przetestowanych i nie da się tego sprawdzić w obecnym oknie przed wznowieniem ruchu.
+
+### Kolejność
+
+1. Zweryfikuj wszystkie bramki wyżej, zachowaj ID i SHA bieżących deploymentów. Wstrzymaj automatyczne wdrożenia w ramach istniejącego mechanizmu blokady wydania. Zachowaj dokładną konfigurację niezbędną do działania rollbacku przed wydaniem.
+2. Włącz istniejącą blokadę ruchu, zakończ cykl aktualnego workera, zatrzymaj wszystkie jego repliki i sprawdź kolejki. Potwierdź zaufany odczyt rzeczywistego klastra, rejestr migracji i dostępność punktu odzyskania.
+3. Uruchom przypięte wdrożenie API `09acc2d` na dokładnym celu Railway, pozostawiając istniejące `npx prisma migrate deploy` jako jedyną ścieżkę migracji. Nie uruchamiaj niezależnego klienta migrującego. Potwierdź na konfiguracji docelowej, że build zawiera natywną wersję Prisma i pre-deploy ma to samo prywatne połączenie z zatwierdzonym klastrem. Utrzymuj izolację starego API również w czasie nieudanego deployu. Nie ponawiaj wdrożenia przy błędzie migracji bez odczytu rejestru, ponieważ zmiany mogły zostać częściowo zapisane.
+4. Po udanym pre-deploy sprawdź pełny rejestr, identyfikator klastra, budżety, health i autoryzację API. Promuj istniejący WWW przez Vercel i potwierdź alias oraz publiczne strony Meta. Nie buduj ponownie WWW.
+5. Przy wciąż zamkniętym ruchu wdróż worker z tym samym SHA i uruchom jedną replikę ze sprawdzonym guardem. Potwierdź cykl i stan kolejek. Sprawdź odczyty General Agenta, finansów, inwestycji oraz istniejących rozmów i izolację spółek. Korzystaj z dowodów CI dla działań wymagających AI lub wysyłki.
+6. Wznów ruch po pozytywnych kontrolach. Zostaw automatyczną wysyłkę WhatsApp wyłączoną. Zapisz SHA, identyfikatory deploymentów, wyniki smoke i punkt odzyskania.
+
+Po błędzie utrzymuj blokadę ruchu. Gdy rejestr potwierdza ukończone migracje, można uruchomić zweryfikowany rollback aplikacji na nowym schemacie i wykonać smoke przed wznowieniem ruchu. Przy niepełnym rejestrze wymagana jest decyzja o odzyskaniu z uwzględnieniem zapisów po kopii. Nie resetuj bazy i nie wracaj na stary build z ryzykiem ekspozycji danych.
