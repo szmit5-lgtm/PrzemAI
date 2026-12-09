@@ -69,13 +69,15 @@ test("zero budget and malformed prices fail without reservations or provider req
 
 test("production reports reject drift, incorrect SHA or cluster, and ceilings above 500 PLN", () => {
   const { compareProductionReports } = require("../scripts/check-ai-release-budget");
-  const api = { result: "PASS", shaMatches: true, cluster: "7673220878021664822",
+  const api = { result: "PASS", service: "api", shaMatches: true, cluster: "7673220878021664822",
     migrationsPending: 0, daily: 100, monthlyMicroPln: "500000000", quoteFingerprint: "a".repeat(64) };
-  assert.equal(compareProductionReports(api, { ...api }), true);
+  const worker = { ...api, service: "worker" };
+  assert.equal(compareProductionReports(api, worker), true);
+  assert.equal(compareProductionReports(api, api), false);
   for (const change of [{ daily: 99 }, { quoteFingerprint: "b".repeat(64) }, { shaMatches: false },
     { cluster: "7708100274115854395" }, { migrationsPending: 1 }]) {
-    assert.equal(compareProductionReports(api, { ...api, ...change }), false);
+    assert.equal(compareProductionReports(api, { ...worker, ...change }), false);
   }
   assert.equal(compareProductionReports({ ...api, monthlyMicroPln: "500000001" },
-    { ...api, monthlyMicroPln: "500000001" }), false);
+    { ...worker, monthlyMicroPln: "500000001" }), false);
 });

@@ -42,6 +42,9 @@ const modelNames = ["gpt-5.5", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "g
 
 async function productionReport(db, env = process.env) {
   const shaMatches = env.RAILWAY_GIT_COMMIT_SHA === productionSha;
+  const service = { PrzemAI: "api", "PrzemAI-worker-production": "worker" }[env.RAILWAY_SERVICE_NAME];
+  if (!service || env.RAILWAY_PROJECT_ID !== "8b898b94-7bca-4a34-af28-8f114d776825" ||
+      env.RAILWAY_ENVIRONMENT_NAME !== "production") throw new Error("AI_RUNTIME_TARGET_MISMATCH");
   return db.$transaction(async tx => {
     await tx.$executeRaw`SET TRANSACTION READ ONLY`;
     const [identity] = await tx.$queryRaw`
@@ -51,21 +54,24 @@ async function productionReport(db, env = process.env) {
     if (identity?.cluster !== clusterId) throw new Error("AI_DB_CLUSTER_MISMATCH");
     await require("./preflightP1").checkMigrations(tx, "after");
     const configured = JSON.parse(env.OPENAI_PRICE_BOUNDS_JSON || "{}");
-    const models = modelNames.filter(model => model === "gpt-5.5" || configured?.[model]);
+    const selected = await tx.userSettings.findMany({ distinct: ["aiModel"], select: { aiModel: true } });
+    if (selected.some(({ aiModel }) => !modelNames.includes(aiModel))) throw new Error("AI_MODEL_UNVERIFIED");
+    const models = modelNames.filter(model =>
+      model === "gpt-5.5" || configured?.[model] || selected.some(row => row.aiModel === model));
     const limits = await checkBudget(tx, env, models);
     const quotes = models.map(model => {
       const { input, output, validUntil } = configured[model];
       return [model, input, output, new Date(validUntil).toISOString()];
     });
     const quoteFingerprint = require("node:crypto").createHash("sha256").update(JSON.stringify(quotes)).digest("hex");
-    return { result: shaMatches ? "PASS" : "FAIL", shaMatches, cluster: clusterId,
+    return { result: shaMatches ? "PASS" : "FAIL", service, shaMatches, cluster: clusterId,
       migrationsPending: 0, ...limits, quoteFingerprint, quotedModels: models,
       quoteCurrencyAndTax: "OPERATOR_ATTESTATION_REQUIRED", rollback: "RAILWAY_ATTESTATION_REQUIRED" };
   }, { timeout: 30000 });
 }
 
 function compareProductionReports(api, worker) {
-  return ["cluster", "daily", "monthlyMicroPln", "quoteFingerprint"].every(key => api[key] === worker[key]) &&
+  return api?.service === "api" && worker?.service === "worker" && ["cluster", "daily", "monthlyMicroPln", "quoteFingerprint"].every(key => api[key] === worker[key]) &&
     [api, worker].every(report => report.result === "PASS" && report.shaMatches === true &&
       report.cluster === clusterId && report.migrationsPending === 0 &&
       Number.isInteger(report.daily) && report.daily > 0 && report.daily <= 10000 &&
@@ -96,7 +102,7 @@ async function main(args) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
-  const safe = /^(?:MISSING_OPENAI_(?:API_KEY|DAILY_REQUEST_LIMIT|MONTHLY_BUDGET_PLN|PRICE_BOUNDS_JSON)|AI_(?:DAILY_HEADROOM|MONTHLY_HEADROOM|DB_CLUSTER_MISMATCH|SHARED_BUDGET_MISMATCH|BUDGET_ARGUMENT_INVALID)|MIGRATIONS_PENDING|MIGRATION_LEDGER_[A-Z_]+|PRODUCTION_BASELINE_MISSING)$/;
+  const safe = /^(?:MISSING_OPENAI_(?:API_KEY|DAILY_REQUEST_LIMIT|MONTHLY_BUDGET_PLN|PRICE_BOUNDS_JSON)|AI_(?:DAILY_HEADROOM|MONTHLY_HEADROOM|DB_CLUSTER_MISMATCH|RUNTIME_TARGET_MISMATCH|MODEL_UNVERIFIED|SHARED_BUDGET_MISMATCH|BUDGET_ARGUMENT_INVALID)|MIGRATIONS_PENDING|MIGRATION_LEDGER_[A-Z_]+|PRODUCTION_BASELINE_MISSING)$/;
   const code = error.code === "AI_PRICE_UNAVAILABLE" || error.code === "AI_BUDGET_CONFIGURATION" ? error.code : null;
   console.error(JSON.stringify({ result: "FAIL", reason: code || (safe.test(error.message) ? error.message : "AI_BUDGET_CHECK_FAILED") }));
   process.exitCode = 1;
