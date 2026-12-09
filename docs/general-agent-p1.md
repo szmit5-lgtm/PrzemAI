@@ -5,3 +5,7 @@
 - Do czatu można załączyć PDF, DOCX, XLSX, PNG lub JPEG do 4 MB. Arkusz jest odczytywany z pierwszej karty, a skan z pierwszych dwóch stron PDF. OCR wymaga lokalnych programów Tesseract i Poppler dla skanów PDF. Domyślny język OCR to angielski, a polski pakiet można wybrać przez `PRZEMAI_OCR_LANGUAGE=pol`. Załącznik udostępnia modelowi zredagowany wyciąg tekstowy, a oryginalny plik nie jest przechowywany.
 - Tym samym, powiązanym kontem Telegram wybierz zakres `/spolka`, a następnie wpisz `/watek <ID rozmowy WWW> <wiadomość>`. WWW pokazuje komendę w nagłówku rozmowy. Powiązane konto Telegram przyjmuje też krótkie wiadomości OGG, korzystając z tej samej usługi transkrypcji co WWW.
 - Ukończoną odpowiedź można pobrać jako dokument Markdown. Przycisk wysyłki prywatnego raportu na własny Telegram wymaga osobnego potwierdzenia ważnego pięć minut. Zgoda obejmuje konkretną wersję raportu i jest zużywana przed wysyłką. Raporty spółek można pobrać po weryfikacji dostępu. Automatyczna wysyłka do osób trzecich i operacje finansowe nie są dostępne.
+
+### Kontynuacje i odświeżanie
+
+Instrukcja poprzedniego zlecenia może zawierać treść załącznika. Kontynuacja odczytuje ją tylko razem z dostępnym wynikiem z autoryzowanymi źródłami. Przy utracie dostępu do poprzedniego źródła nowe zlecenie korzysta z aktualnie dozwolonych danych. Dotyczy to wspólnej ścieżki WWW, Telegrama i przygotowania szkicu WhatsApp. WWW odświeża oczekujący plan pojedynczym zapytaniem naraz oraz odrzuca spóźnioną odpowiedź po przejściu do innej rozmowy.

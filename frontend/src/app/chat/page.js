@@ -17,6 +17,7 @@ import {
   sendChatMessage,getConversations,getConversation,deleteConversation,transcribeVoice,getOrganizations,
   sendChatAttachment,downloadChatReport,sendChatReportToTelegram,getInvestmentPanel
 } from "@/lib/api";
+import {pollChatProgress} from "@/lib/pollChatProgress.mjs";
 import {combineVoiceText,shouldSubmitVoiceTurn} from "@/lib/voiceInputPayload";
 
 const welcomeMessage={
@@ -65,19 +66,15 @@ export default function ChatPage(){
  const hasPending=messages.some(item=>item.pending);
  useEffect(()=>{
    if(!activeConversationId||!hasPending)return;
-   let active=true;
-   const interval=setInterval(async ()=>{
-     try{
-       const data=parseChatDetailResponse(await getConversation(activeConversationId),activeConversationId);
-       if(!active)return;
+   return pollChatProgress(
+     async ()=>parseChatDetailResponse(await getConversation(activeConversationId),activeConversationId),
+     data=>{
        const snapshot=new Map(data.messages.map(item=>[item.id,item]));
        setMessages(items=>items.map(item=>{
          const updated=snapshot.get(item.id);
          return item.pending&&updated?{...item,content:updated.content,pending:Boolean(updated.metadata?.pending)}:item;
        }));
-     }catch{}
-   },2500);
-   return ()=>{active=false;clearInterval(interval);};
+     });
  },[activeConversationId,hasPending]);
 
  useEffect(()=>{

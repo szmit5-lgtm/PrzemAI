@@ -205,14 +205,15 @@ class GeneralAgentService {
         ? (await this.findTasks(scope, "planId", task.metadata.parentPlanId))
           .find(item => item.metadata.agentKey === agentKey)
         : null;
-      const previousInstruction = redactText(previous?.description, 3000);
+      const previousResult = previous?.status === "DONE" && await this.canReadResult(previous, scope)
+        ? redactText(previous.metadata.result, 1800) : "";
+      // The instruction may itself include copied attachment text.
+      const previousInstruction = previousResult ? redactText(previous.description, 3000) : "";
       const loaded = await this.sources.load(access, previousInstruction + " " + task.description);
       if (!loaded) throw new Error("Unavailable");
       const { investmentIds: sourceIds, financialSources: currentFinance, ...data } = loaded;
       if (agentKey === "financial") financialSources = currentFinance || { invoices: true, bank: true };
       if (agentKey === "investment") investmentIds = sourceIds || [];
-      const previousResult = previous?.status === "DONE" && await this.canReadResult(previous, scope)
-        ? redactText(previous.metadata.result, 1800) : "";
       // A continuation can cite earlier sources. Retain their provenance too.
       if (previousResult && investmentIds)
         investmentIds = [...new Set([...investmentIds, ...previous.metadata.investmentIds])];
