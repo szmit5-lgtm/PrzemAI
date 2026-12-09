@@ -16,6 +16,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # P1 ledger tests compare historical Git objects.
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
