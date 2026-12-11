@@ -12,6 +12,7 @@ async function checkBudget(db, env = process.env, models = ["gpt-5.5"]) {
   requireSetting("OPENAI_API_KEY");
   const daily = dailyLimit(requireSetting("OPENAI_DAILY_REQUEST_LIMIT"));
   const monthly = monthlyLimit(requireSetting("OPENAI_MONTHLY_BUDGET_PLN"));
+  if (daily !== 250 || monthly !== 500000000n) throw new Error("AI_APPROVED_LIMIT_MISMATCH");
   const prices = requireSetting("OPENAI_PRICE_BOUNDS_JSON");
   const costs = models.map(model => estimateRequest("https://api.openai.com/v1/responses", {
     method: "POST",
@@ -76,9 +77,7 @@ function compareProductionReports(api, worker) {
   return api?.service === "api" && worker?.service === "worker" && ["releaseSha", "cluster", "daily", "monthlyMicroPln", "quoteFingerprint"].every(key => api[key] === worker[key]) &&
     [api, worker].every(report => report.result === "PASS" && report.shaMatches === true &&
       report.cluster === clusterId && SHA_RE.test(report.releaseSha || "") && report.migrationsPending === 0 &&
-      Number.isInteger(report.daily) && report.daily > 0 && report.daily <= 10000 &&
-      /^\d{1,9}$/.test(report.monthlyMicroPln) && BigInt(report.monthlyMicroPln) > 0n &&
-      BigInt(report.monthlyMicroPln) <= 500000000n && /^[a-f0-9]{64}$/.test(report.quoteFingerprint));
+      report.daily === 250 && report.monthlyMicroPln === "500000000" && /^[a-f0-9]{64}$/.test(report.quoteFingerprint));
 }
 
 async function main(args) {
@@ -105,7 +104,7 @@ async function main(args) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
-  const safe = /^(?:MISSING_OPENAI_(?:API_KEY|DAILY_REQUEST_LIMIT|MONTHLY_BUDGET_PLN|PRICE_BOUNDS_JSON)|AI_(?:DAILY_HEADROOM|MONTHLY_HEADROOM|DB_CLUSTER_MISMATCH|RUNTIME_TARGET_MISMATCH|MODEL_UNVERIFIED|SHARED_BUDGET_MISMATCH|BUDGET_ARGUMENT_INVALID|EXPECTED_SHA_INVALID)|MIGRATIONS_PENDING|MIGRATION_LEDGER_[A-Z_]+|PRODUCTION_BASELINE_MISSING)$/;
+  const safe = /^(?:MISSING_OPENAI_(?:API_KEY|DAILY_REQUEST_LIMIT|MONTHLY_BUDGET_PLN|PRICE_BOUNDS_JSON)|AI_(?:APPROVED_LIMIT_MISMATCH|DAILY_HEADROOM|MONTHLY_HEADROOM|DB_CLUSTER_MISMATCH|RUNTIME_TARGET_MISMATCH|MODEL_UNVERIFIED|SHARED_BUDGET_MISMATCH|BUDGET_ARGUMENT_INVALID|EXPECTED_SHA_INVALID)|MIGRATIONS_PENDING|MIGRATION_LEDGER_[A-Z_]+|PRODUCTION_BASELINE_MISSING)$/;
   const code = error.code === "AI_PRICE_UNAVAILABLE" || error.code === "AI_BUDGET_CONFIGURATION" ? error.code : null;
   console.error(JSON.stringify({ result: "FAIL", reason: code || (safe.test(error.message) ? error.message : "AI_BUDGET_CHECK_FAILED") }));
   process.exitCode = 1;
