@@ -7,8 +7,8 @@ const { checkBudget } = require("../scripts/check-ai-release-budget");
 test("release budget verifies a three-part plan without calling OpenAI", async () => {
   const env = {
     OPENAI_API_KEY: "synthetic",
-    OPENAI_DAILY_REQUEST_LIMIT: "3",
-    OPENAI_MONTHLY_BUDGET_PLN: "1",
+    OPENAI_DAILY_REQUEST_LIMIT: "250",
+    OPENAI_MONTHLY_BUDGET_PLN: "500",
     OPENAI_PRICE_BOUNDS_JSON: JSON.stringify({
       "gpt-5.5": { input: 1, output: 1, validUntil: new Date(Date.now() + 60000).toISOString() }
     })
@@ -16,10 +16,13 @@ test("release budget verifies a three-part plan without calling OpenAI", async (
   const usage = { daily: 0, monthly: 0n };
   const db = { $queryRaw: async () => [usage] };
   await checkBudget(db, env);
-  usage.daily = 1;
+  for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "249" }, { OPENAI_DAILY_REQUEST_LIMIT: "0" }, { OPENAI_MONTHLY_BUDGET_PLN: "499.99" }, { OPENAI_MONTHLY_BUDGET_PLN: "0" }]) {
+    await assert.rejects(checkBudget(db, { ...env, ...change }), /AI_APPROVED_LIMIT_MISMATCH/);
+  }
+  usage.daily = 248;
   await assert.rejects(checkBudget(db, env), /AI_DAILY_HEADROOM/);
   usage.daily = 0;
-  usage.monthly = 1000000n;
+  usage.monthly = 500000000n;
   await assert.rejects(checkBudget(db, env), /AI_MONTHLY_HEADROOM/);
   await assert.rejects(checkBudget(db, { ...env, OPENAI_API_KEY: "" }), /MISSING_OPENAI_API_KEY/);
   await assert.rejects(checkBudget(db, { ...env, OPENAI_PRICE_BOUNDS_JSON: "{}" }), { code: "AI_PRICE_UNAVAILABLE" });
@@ -71,10 +74,13 @@ test("production reports reject drift, incorrect SHA or cluster, and ceilings ab
   const { compareProductionReports } = require("../scripts/check-ai-release-budget");
   const api = { result: "PASS", service: "api", shaMatches: true,
     releaseSha: "a".repeat(40), cluster: "7673220878021664822",
-    migrationsPending: 0, daily: 100, monthlyMicroPln: "500000000", quoteFingerprint: "a".repeat(64) };
+    migrationsPending: 0, daily: 250, monthlyMicroPln: "500000000", quoteFingerprint: "a".repeat(64) };
   const worker = { ...api, service: "worker" };
   assert.equal(compareProductionReports(api, worker), true);
   assert.equal(compareProductionReports(api, api), false);
+  for (const change of [{ daily: 249 }, { daily: 251 }, { monthlyMicroPln: "499990000" }]) {
+    assert.equal(compareProductionReports({ ...api, ...change }, { ...worker, ...change }), false);
+  }
   for (const change of [{ daily: 99 }, { quoteFingerprint: "b".repeat(64) }, { shaMatches: false },
     { cluster: "7708100274115854395" }, { migrationsPending: 1 },
     { releaseSha: "b".repeat(40) }, { releaseSha: "not-a-sha" }]) {
