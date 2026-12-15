@@ -16,8 +16,11 @@ test("release budget verifies a three-part plan without calling OpenAI", async (
   const usage = { daily: 0, monthly: 0n };
   const db = { $queryRaw: async () => [usage] };
   await checkBudget(db, env);
-  for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "249" }, { OPENAI_DAILY_REQUEST_LIMIT: "0" }, { OPENAI_MONTHLY_BUDGET_PLN: "499.99" }, { OPENAI_MONTHLY_BUDGET_PLN: "0" }]) {
+  for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "249" }, { OPENAI_MONTHLY_BUDGET_PLN: "499.99" }]) {
     await assert.rejects(checkBudget(db, { ...env, ...change }), /AI_APPROVED_LIMIT_MISMATCH/);
+  }
+  for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "0" }, { OPENAI_MONTHLY_BUDGET_PLN: "0" }]) {
+    await assert.rejects(checkBudget({ $queryRaw: () => assert.fail("disabled AI must not query usage") }, { ...env, ...change }), /AI_ADMIN_DISABLED/);
   }
   usage.daily = 248;
   await assert.rejects(checkBudget(db, env), /AI_DAILY_HEADROOM/);
