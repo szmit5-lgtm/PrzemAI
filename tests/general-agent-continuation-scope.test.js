@@ -60,3 +60,27 @@ test("a multi-agent plan keeps authorized results, hides revoked sources, and ex
   assert.doesNotMatch(report.answer, /Ukryta inwestycja/);
   assert.equal(report.pending, false);
 });
+
+test("legacy reports require full finance access and never expose unscoped investments", async () => {
+  const rows = [
+    { status: "DONE", metadata: { agentKey: "financial", result: "Legacy balance" } },
+    { status: "DONE", metadata: { agentKey: "investment", result: "Legacy investment" } }
+  ];
+  const agent = new GeneralAgentService({
+    db: { task: { findMany: async () => rows } },
+    ai: { ask: () => assert.fail("Reading a report must not invoke AI") }
+  });
+  let bankAccess = false;
+  agent.sources = { authorize: async ({ agentKey, financialSources }) => {
+    assert.equal(agentKey, "financial");
+    assert.deepEqual(financialSources, { invoices: true, bank: true });
+    return bankAccess;
+  } };
+  const scope = { userId: "u", conversationId: "thread", organizationId: "company" };
+  const denied = await agent.readPlan(scope, "plan");
+  assert.doesNotMatch(denied.answer, /Legacy/);
+  bankAccess = true;
+  const allowed = await agent.readPlan(scope, "plan");
+  assert.match(allowed.answer, /Legacy balance/);
+  assert.doesNotMatch(allowed.answer, /Legacy investment/);
+});

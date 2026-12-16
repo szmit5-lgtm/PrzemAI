@@ -116,7 +116,13 @@ async function main() {
     const cost = estimateRequest(url, init, priceBounds);
     const monthly = () => alreadyReserved + 2n * cost;
     let providerCalls = 0;
-    const options = { db, limit: () => 10000, monthly, priceBounds,
+    const dailyRequests = async () => {
+      const [row] = await db.$queryRaw`SELECT "requests" FROM "OpenAIRequestBudget"
+        WHERE "day" = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date`;
+      return row?.requests ?? 0;
+    };
+    const before = await dailyRequests();
+    const options = { db, limit: () => 250, monthly, priceBounds,
       fetchRequest: async () => { providerCalls++; return new Response(); } };
     const guarded = openAIRequestPolicy(options);
     await assert.rejects(guarded.fetch("http://127.0.0.1/v1/audio/transcriptions", init),
@@ -130,6 +136,7 @@ async function main() {
     assert.ok(results.filter(result => result.status === "rejected").every(result => result.reason.code === "AI_MONTHLY_BUDGET_LIMIT"));
     assert.equal(providerCalls, 2);
     await assert.rejects(openAIRequestPolicy(options).fetch(url, init), { code: "AI_MONTHLY_BUDGET_LIMIT" });
+    assert.equal(await dailyRequests(), before + 2, "Monthly rejections must roll back daily reservations");
     console.log("Release E2E: access and SET NULL, concurrent worker recovery/restart, shared atomic AI limit passed");
   } finally {
     for (const child of workers.keys()) child.kill("SIGTERM");
