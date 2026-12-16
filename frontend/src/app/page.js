@@ -219,18 +219,30 @@ export default function HomePage() {
      </div>
     </header>
     <div className="lg:hidden"><Navbar organizationId={["OWNER","ADMIN"].includes(selectedOrg?.role) ? selectedOrg.id : null}/></div>
-    <div className="relative mt-3 flex min-w-0 flex-wrap items-center justify-between gap-3 overflow-hidden rounded-2xl border border-violet-400/20 bg-gradient-to-r from-[#17132e] via-[#132947] to-[#173e60] p-3 sm:p-4" aria-busy={loading}>
-     <svg aria-hidden="true" viewBox="0 0 420 100" className="pointer-events-none absolute right-0 bottom-0 hidden h-full w-[45%] opacity-35 md:block" fill="none" stroke="#a5b4fc" strokeWidth="1.3"><path d="M0 95h420M30 95V56h48v39M90 95V34h60v61M167 95V48h38v47M214 95V18h66v77M298 95V40h47v55M358 95V7h60v88M105 34v-15h25v15M230 18V4h35v14M195 95V12h-74M195 12l-22 9M140 12v30M320 40V4h-75M320 4l-20 8M260 4v27"/><path d="M38 66h32M38 76h32M100 46h40M100 58h40M100 70h40M224 30h46M224 42h46M224 54h46M224 66h46M224 78h46M367 20h42M367 32h42M367 44h42M367 56h42M367 68h42M367 80h42"/></svg>
-     <div className="relative min-w-0 flex-1">
-      <p className="text-xs font-bold uppercase tracking-[.17em] text-violet-300">PrzemAI 2.0 · Pulpit operacyjny</p>
-      <h1 className="mt-1 break-words text-2xl font-black tracking-tight sm:text-3xl">Centrum <span className="text-violet-300">dowodzenia</span></h1>
-      <p className="mt-1 text-xs leading-5 text-slate-300">Finanse, inwestycje i agenci w jednym miejscu.</p>
+    <section aria-labelledby="dashboard-assistant-heading"
+     className="relative isolate mt-3 grid min-w-0 gap-5 overflow-hidden rounded-3xl border border-sky-400/25 bg-gradient-to-br from-[#071426] via-[#0b2241] to-[#102e52] px-4 py-5 shadow-[0_16px_44px_rgba(2,10,26,.36)] sm:px-7 sm:py-7 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)]">
+     <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-32 -z-10 h-80 w-80 rounded-full bg-sky-500/15 blur-3xl"/>
+     <div className="min-w-0">
+      <p className="text-xs font-bold uppercase tracking-[.17em] text-sky-200">PrzemAI · Pulpit operacyjny</p>
+      <h1 id="dashboard-assistant-heading" className="mt-2 break-words text-2xl font-black tracking-tight text-white sm:text-4xl">Zapytaj <span className="text-sky-200">PrzemAI</span></h1>
+      <p className="mt-2 max-w-md text-sm leading-6 text-slate-200">Zacznij od pytania o sprawę, która jest dziś dla Ciebie ważna. Nie musisz wybierać agenta.</p>
+      <div className="mt-5 flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+       <Link href="/chat" prefetch={false}
+        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-300 px-4 text-sm font-bold text-slate-950 transition-colors hover:bg-sky-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-200 sm:w-auto">
+        <MessageSquareText aria-hidden="true" size={18}/> Otwórz rozmowę <ArrowUpRight aria-hidden="true" size={16}/>
+       </Link>
+       <button type="button" onClick={()=>setRefresh(v=>v+1)} disabled={loading}
+        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-sky-100/25 bg-[#081b31] px-4 text-sm font-semibold text-slate-100 hover:bg-[#102a48] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-200 disabled:opacity-60 sm:w-auto">
+        <RefreshCw aria-hidden="true" size={16} className={loading?"motion-safe:animate-spin":""}/>{loading?"Ładowanie…":"Odśwież dane"}
+       </button>
+      </div>
      </div>
-     <button type="button" onClick={()=>setRefresh(v=>v+1)} disabled={loading}
-       className="relative inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50">
-       <RefreshCw size={17} className={loading?"animate-spin":""}/>{loading?"Ładowanie…":"Odśwież dane"}
-     </button>
-    </div>
+     <div aria-hidden="true" className="pointer-events-none relative hidden items-center justify-center lg:flex">
+      <span className="absolute h-40 w-40 rounded-full border border-sky-300/15"/>
+      <span className="absolute h-32 w-32 rounded-full border border-sky-200/20 shadow-[0_0_30px_rgba(56,189,248,.12)]"/>
+      <span className="relative flex h-24 w-24 items-center justify-center rounded-full border border-sky-300/50 bg-gradient-to-br from-[#123c64] to-[#0b1329] text-sky-200 shadow-[0_0_32px_rgba(56,189,248,.28)]"><Bot size={42} strokeWidth={1.5}/></span>
+     </div>
+    </section>
     <div className={"mt-4 grid min-w-0 gap-4 "+(!simpleMode?"xl:grid-cols-[minmax(0,1fr)_minmax(240px,280px)]":"")}>
     <div className="min-w-0">
     <section aria-label="Wybór spółki" className="rounded-xl border border-white/10 bg-[#101a30] p-3">
