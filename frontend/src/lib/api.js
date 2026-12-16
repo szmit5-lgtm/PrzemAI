@@ -754,6 +754,20 @@ export async function createTelegramLinkCode(){
 }
 
 
+export async function listRecentCompanyWhatsApp(organizationId, { signal } = {}) {
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+        throw new Error("Wybierz firmę.");
+    }
+    const result = await request(
+        "/api/whatsapp/organizations/" + encodeURIComponent(organizationId) + "/messages?limit=25",
+        { method: "GET", signal, cache: "no-store" }
+    );
+    if (result?.success !== true || !Array.isArray(result.data)) {
+        throw new Error("Nieprawidłowa odpowiedź skrzynki WhatsApp.");
+    }
+    return result.data;
+}
+
 export function getWhatsAppRoutineReplies(organizationId, contactWaId) {
     return request("/api/whatsapp/organizations/" + encodeURIComponent(organizationId) + "/routine-replies/status", {
         method: "POST",
