@@ -9,3 +9,13 @@
 ### Kontynuacje i odświeżanie
 
 Instrukcja poprzedniego zlecenia może zawierać treść załącznika. Kontynuacja odczytuje ją tylko razem z dostępnym wynikiem z autoryzowanymi źródłami. Przy utracie dostępu do poprzedniego źródła nowe zlecenie korzysta z aktualnie dozwolonych danych. Dotyczy to wspólnej ścieżki WWW, Telegrama i przygotowania szkicu WhatsApp. WWW odświeża oczekujący plan pojedynczym zapytaniem naraz oraz odrzuca spóźnioną odpowiedź po przejściu do innej rozmowy.
+
+### Weryfikacja chmurowa 2026-12-16
+
+Punktem odniesienia był PR #118, SHA `2df75de5d65408dfe2ee32bbc1eeb8c922b99048`. [GitHub Actions](https://github.com/szmit5-lgtm/PrzemAI/actions/runs/49747740615) potwierdził testy backendu dla tego SHA. Poniższe wyniki lokalne obejmują również poprawkę limitu w teście wydania i test starszych raportów.
+
+Na izolowanym PostgreSQL 17 sprawdzono 23 migracje z sumami SHA-256. Prisma 6.19.3 używała klienta JavaScript, adaptera PostgreSQL i silnika migracji WebAssembly. Natywne silniki zwracały HTTP 403 dla pobrań z binaries.prisma.sh. Testy korzystały z lokalnych atrap OpenAI. Przeszły 884 testy backendu, 13 frontendu i build Next.js.
+
+Testy General Agent w Chromium potwierdziły izolację dwóch spółek, deduplikację pamięci, odzyskanie planu po restarcie i cofanie uprawnień. Raport inwestycyjny bez listy źródeł pozostaje ukryty. Starszy raport finansowy wymaga dostępu zarówno do faktur, jak i banku.
+
+W teście wydania użyto limitu 250 żądań dziennie. Przy budżecie na dwie odpowiedzi z dziesięciu równoczesnych żądań tylko dwa dotarły do atrapy. Odrzucone rezerwacje nie zwiększyły dziennego licznika. Wyniki dotyczą bazy testowej. Stan wdrożenia i wspólnego budżetu na produkcji pozostaje niezweryfikowany.

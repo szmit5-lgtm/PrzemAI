@@ -8,6 +8,10 @@ class AgentRegistry {
         this.agents.set(name.toUpperCase(), agent);
     }
 
+    has(name) {
+        return this.agents.has(name.toUpperCase());
+    }
+
     get(name) {
 
         const agent = this.agents.get(name.toUpperCase());
