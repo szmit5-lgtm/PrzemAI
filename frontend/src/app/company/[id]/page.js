@@ -188,7 +188,26 @@ export default function CompanyWorkspace(){
       <span>Ta przestrzeń posiada własne zadania i dostęp zespołu. Istniejące faktury KSeF, historia, agent finansowy i rozmowy ze starego konta nie są tu jeszcze przeniesione ani współdzielone. Nie traktuj widoku osobistego jako finansów tej firmy.</span>
      </div>
     </section>
-    {isOwner&&<CompanyTodayWhatsApp key={"today-"+id} organizationId={id}/>}
+    <nav aria-label="Szybkie działania firmy" className="mt-4 rounded-3xl border border-sky-300/20 bg-gradient-to-br from-sky-500/10 via-[#12223b] to-[#11182d] p-4 sm:p-5">
+     <h2 className="text-lg font-bold text-white">Na dziś <span className="text-sky-200">· {org.displayName||org.name}</span></h2>
+     <p className="mt-1 text-sm text-slate-300">Zadania, projekty i finanse tej firmy w jednym miejscu.</p>
+     <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <button type="button" onClick={()=>{setTab("tasks");document.getElementById("company-workspace-tabs")?.scrollIntoView({block:"start"});}}
+       className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 px-3 text-left text-sm font-semibold text-sky-100 hover:bg-sky-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200">
+       <CheckCircle2 size={18} aria-hidden="true"/> Otwarte zadania ({openTasks.length})
+      </button>
+      {isOwner&&<a href="#company-today-whatsapp" className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-emerald-300/25 bg-emerald-300/10 px-3 text-sm font-semibold text-emerald-100 hover:bg-emerald-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-200">
+       WhatsApp <span className="text-xs font-normal">(podgląd)</span>
+      </a>}
+      <Link href={"/company/"+encodeURIComponent(id)+"/investments"} className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-cyan-300/25 bg-cyan-300/10 px-3 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200">
+       <BriefcaseBusiness size={18} aria-hidden="true"/> Inwestycje
+      </Link>
+      <Link href={"/company/"+encodeURIComponent(id)+"/finance"} className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-violet-300/25 bg-violet-300/10 px-3 text-sm font-semibold text-violet-100 hover:bg-violet-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-200">
+       <Wallet size={18} aria-hidden="true"/> Finanse i KSeF
+      </Link>
+     </div>
+    </nav>
+    {isOwner&&<div id="company-today-whatsapp" tabIndex={-1} className="scroll-mt-4"><CompanyTodayWhatsApp key={"today-"+id} organizationId={id}/></div>}
     <WhatsAppRoutineReplies key={id} organizationId={id}/>
     <section aria-label="Pulpit firmy" className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
      {[
