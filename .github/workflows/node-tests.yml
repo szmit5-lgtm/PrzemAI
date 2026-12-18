@@ -68,7 +68,7 @@ jobs:
             echo "NODE_PATH=$RUNNER_TEMP/przemai-e2e/node_modules"
           } >> "$GITHUB_ENV"
       - name: Build the rollback image
-        if: github.ref_name == 'release/przemai-p1-candidate' || github.ref_name == 'ci/chat-rehearsal-20261218'
+        if: github.ref_name == 'release/przemai-p1-candidate' || (github.head_ref || github.ref_name) == 'ci/chat-rehearsal-20261218'
         timeout-minutes: 5
         run: bash scripts/buildP1RollbackImage.sh
       - name: Native Prisma upgrade, rollback and application rehearsal
@@ -78,7 +78,7 @@ jobs:
           PRZEMAI_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
           PRZEMAI_TEST_RESTORE_CONTAINER: ${{ job.services.restore.id }}
           PRZEMAI_TEST_RESTORE_PORT: '5433'
-          PRZEMAI_TEST_ROLLBACK_IMAGE: ${{ (github.ref_name == 'release/przemai-p1-candidate' || github.ref_name == 'ci/chat-rehearsal-20261218') && 'przemai-rollback:f04909be' || '' }}
+          PRZEMAI_TEST_ROLLBACK_IMAGE: ${{ (github.ref_name == 'release/przemai-p1-candidate' || (github.head_ref || github.ref_name) == 'ci/chat-rehearsal-20261218') && 'przemai-rollback:f04909be' || '' }}
         run: |
           set -o pipefail
           log=$(mktemp)
