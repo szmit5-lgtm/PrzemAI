@@ -7,6 +7,7 @@ on:
       - feature/messaging-natural-chat
       - feature/messaging-bidirectional-p1
       - release/przemai-p1-candidate
+      - ci/chat-rehearsal-20261218
       - hotfix/p1-shared-chat-errors
       - release/przemai-p0-integration
   pull_request:
@@ -56,7 +57,7 @@ jobs:
       - name: Generate Prisma client
         run: npx prisma generate
       - name: Prepare release browser tests
-        if: contains(fromJSON('["release/przemai-p0-integration","feature/messaging-natural-chat","feature/messaging-bidirectional-p1","release/przemai-p1-candidate"]'), github.head_ref || github.ref_name)
+        if: contains(fromJSON('["release/przemai-p0-integration","feature/messaging-natural-chat","feature/messaging-bidirectional-p1","release/przemai-p1-candidate","ci/chat-rehearsal-20261218"]'), github.head_ref || github.ref_name)
         run: |
           npm ci --prefix frontend
           mkdir -p "$RUNNER_TEMP/przemai-e2e"
@@ -67,17 +68,17 @@ jobs:
             echo "NODE_PATH=$RUNNER_TEMP/przemai-e2e/node_modules"
           } >> "$GITHUB_ENV"
       - name: Build the rollback image
-        if: github.ref_name == 'release/przemai-p1-candidate'
+        if: github.ref_name == 'release/przemai-p1-candidate' || github.ref_name == 'ci/chat-rehearsal-20261218'
         timeout-minutes: 5
         run: bash scripts/buildP1RollbackImage.sh
       - name: Native Prisma upgrade, rollback and application rehearsal
-        if: contains(fromJSON('["release/przemai-p0-integration","feature/messaging-natural-chat","feature/messaging-bidirectional-p1","release/przemai-p1-candidate"]'), github.head_ref || github.ref_name)
+        if: contains(fromJSON('["release/przemai-p0-integration","feature/messaging-natural-chat","feature/messaging-bidirectional-p1","release/przemai-p1-candidate","ci/chat-rehearsal-20261218"]'), github.head_ref || github.ref_name)
         env:
           DATABASE_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/przemai_p0_e2e_ci
           PRZEMAI_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
           PRZEMAI_TEST_RESTORE_CONTAINER: ${{ job.services.restore.id }}
           PRZEMAI_TEST_RESTORE_PORT: '5433'
-          PRZEMAI_TEST_ROLLBACK_IMAGE: ${{ github.ref_name == 'release/przemai-p1-candidate' && 'przemai-rollback:f04909be' || '' }}
+          PRZEMAI_TEST_ROLLBACK_IMAGE: ${{ (github.ref_name == 'release/przemai-p1-candidate' || github.ref_name == 'ci/chat-rehearsal-20261218') && 'przemai-rollback:f04909be' || '' }}
         run: |
           set -o pipefail
           log=$(mktemp)
