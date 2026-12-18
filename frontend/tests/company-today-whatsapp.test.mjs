@@ -32,8 +32,24 @@ test("inbox rejects denied and malformed replies rather than reporting an empty 
 test("company page only mounts the inbox for the owner and remounts on company changes", () => {
     const page = file("../src/app/company/[id]/page.js");
     const component = file("../src/app/company/[id]/CompanyTodayWhatsApp.js");
-    assert.match(page, /isOwner&&<CompanyTodayWhatsApp key=\{"today-"\+id\} organizationId=\{id\}/);
+    assert.match(page, /isOwner&&<div id="company-today-whatsapp"[^>]*><CompanyTodayWhatsApp key=\{"today-"\+id\} organizationId=\{id\}/);
     assert.match(component, /result\?\.organizationId === organizationId/);
     assert.match(component, /return \(\) => controller\.abort\(\)/);
     assert.doesNotMatch(component, /dangerouslySetInnerHTML/);
+});
+
+test("company quick actions stay scoped and only expose the inbox to owners", () => {
+    const page = file("../src/app/company/[id]/page.js");
+    const start = page.indexOf('<nav aria-label="Szybkie działania firmy"');
+    const end = page.indexOf("</nav>", start);
+    assert.ok(start >= 0 && end > start);
+    const actions = page.slice(start, end);
+    assert.ok(actions.includes('setTab("tasks")'));
+    assert.ok(actions.includes("{openTasks.length}"));
+    assert.ok(actions.includes('{isOwner&&<a href="#company-today-whatsapp"'));
+    for (const target of ["investments", "finance"]) {
+        assert.ok(actions.includes('"/company/"+encodeURIComponent(id)+"/' + target + '"'));
+    }
+    assert.ok(actions.includes("grid-cols-1"));
+    assert.ok(actions.includes("focus-visible:outline"));
 });
