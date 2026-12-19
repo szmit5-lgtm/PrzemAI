@@ -62,7 +62,7 @@ class OrganizationInvestmentService {
       })
     ]);
     return {
-      ...access, documents: documents.filter(row => !row.isInvestmentReport),
+      ...access, roomEnabled: true, documents: documents.filter(row => !row.isInvestmentReport),
       reports: documents.filter(row => row.isInvestmentReport),
       tasks: tasks.slice(0, 100), moreTasks: tasks.length > 100
     };

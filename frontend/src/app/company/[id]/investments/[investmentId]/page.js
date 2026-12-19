@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import ProjectRoom from "./ProjectRoom";
+import ProjectOverview from "./ProjectOverview";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -26,8 +27,7 @@ function Section({ id, title, children }) {
   </section>;
 }
 
-function Finance({ organizationId, investmentId }) {
-  const [year, setYear] = useState(new Date().getFullYear());
+function Finance({ organizationId, investmentId, year, setYear }) {
   const [offset, setOffset] = useState(0);
   const [result, setResult] = useState(null);
   const [retry, setRetry] = useState(0);
@@ -43,7 +43,8 @@ function Finance({ organizationId, investmentId }) {
   const current = result?.year === year && result.offset === offset && result.retry === retry ? result : null;
   const finance = current?.data;
 
-  return <Section id="finanse" title="Podsumowanie finansowe i faktury">
+  return <Section id="finanse" title="Raport roczny i faktury">
+    <p className="mb-3 text-sm text-slate-300">Raport roczny obejmuje również przypisania automatyczne. W rozmowie projektu liczą się tylko potwierdzone zakupy.</p>
     <label className="flex flex-wrap items-center gap-2 text-sm">Rok wystawienia
       <select value={year} onChange={event => { setYear(Number(event.target.value)); setOffset(0); }} className={input}>
         {Array.from({ length: new Date().getFullYear() - 2019 }, (_, index) => new Date().getFullYear() - index)
@@ -155,6 +156,8 @@ function AttachRecords({ organizationId, investmentId, onAttached }) {
 }
 
 function InvestmentPanel({ organizationId, investmentId }) {
+  const [report, setReport] = useState({ year: new Date().getUTCFullYear(), revision: 0 });
+  const showYear = year => setReport(previous => ({ year, revision: previous.revision + 1 }));
   const [panel, setPanel] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -233,12 +236,13 @@ function InvestmentPanel({ organizationId, investmentId }) {
             {panel.investment.progress != null && <progress aria-label="Postęp prac" max="100" value={panel.investment.progress} className="w-full accent-cyan-400"/>}
           </div>
           <nav aria-label="Sekcje inwestycji" className="mt-3 flex flex-wrap gap-2">
-            {[["rozmowa", "Rozmowa"], ["zadania", "Zadania"], ["dokumenty", "Dokumenty"], ["sprawozdania", "Sprawozdania"], ["finanse", "Finanse"]]
+            {[[panel.roomEnabled ? "rozmowa" : "podsumowanie", panel.roomEnabled ? "Rozmowa" : "Podsumowanie"], ["zadania", "Zadania"], ["dokumenty", "Dokumenty"], ["sprawozdania", "Sprawozdania"], ["finanse", "Finanse"]]
               .map(([id, label]) => <a key={id} className={button} href={"#" + id}>{label}</a>)}
           </nav>
         </header>
-        <ProjectRoom organizationId={organizationId} investmentId={investmentId} panel={panel} revision={revision}
-          onChange={() => setRevision(value => value + 1)}/>
+        {panel.roomEnabled ? <ProjectRoom organizationId={organizationId} investmentId={investmentId} panel={panel} revision={revision}
+          onChange={() => setRevision(value => value + 1)}/> :
+        <ProjectOverview organizationId={organizationId} investmentId={investmentId} key={revision} showYear={showYear}/>}
         {actionError && <p role="alert" className="text-rose-200">{actionError}</p>}
         <div className="grid gap-3 md:grid-cols-2">
           <Section id="zadania" title="Zadania">
@@ -246,7 +250,7 @@ function InvestmentPanel({ organizationId, investmentId }) {
             <ul className="divide-y divide-white/10">
               {panel.tasks.map(task => <li id={"task-" + task.id} key={task.id} className="break-words py-2 text-sm">
                 <strong>{task.title}</strong>
-                {/^mail-[a-f0-9]{50}$/.test(task.id) && <p><a className="text-sky-200 underline" href={"#" + task.id}
+                {panel.canManage && /^mail-[a-f0-9]{50}$/.test(task.id) && <p><a className="text-sky-200 underline" href={"#" + task.id}
                   onClick={() => setRevision(value => value + 1)}>E-mail źródłowy · dostęp prywatny</a></p>}
                 {task.dueDate && <p className="text-slate-300">Termin {date.format(new Date(task.dueDate))}</p>}
                 <select className={input + " mt-1 max-w-full"} value={task.status} disabled={busy}
@@ -290,7 +294,7 @@ function InvestmentPanel({ organizationId, investmentId }) {
           </form>
           <AttachRecords organizationId={organizationId} investmentId={investmentId} onAttached={() => setRevision(value => value + 1)}/>
         </Section>}
-        <Finance key={revision} organizationId={organizationId} investmentId={investmentId}/>
+        <Finance key={revision + "-" + report.revision} year={report.year} setYear={showYear} organizationId={organizationId} investmentId={investmentId}/>
         <Section title="Agenci">
           <div className="flex flex-wrap gap-2">
             <Link className={button} href={"/chat?" + new URLSearchParams({ organizationId, investmentId })}>General Agent</Link>
