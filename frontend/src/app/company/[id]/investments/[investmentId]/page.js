@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import ProjectRoom from "./ProjectRoom";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -92,7 +93,7 @@ function Finance({ organizationId, investmentId }) {
 function Files({ files, onDownload, empty }) {
   if (!files.length) return <p className="text-sm text-slate-300">{empty}</p>;
   return <ul className="divide-y divide-white/10">
-    {files.map(file => <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+    {files.map(file => <li id={"document-" + file.id} key={file.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
       <span className="min-w-0 break-all text-sm">{file.name}</span>
       <button className={button} onClick={() => onDownload(file)} aria-label={"Pobierz " + file.name}>Pobierz</button>
     </li>)}
@@ -232,24 +233,28 @@ function InvestmentPanel({ organizationId, investmentId }) {
             {panel.investment.progress != null && <progress aria-label="Postęp prac" max="100" value={panel.investment.progress} className="w-full accent-cyan-400"/>}
           </div>
           <nav aria-label="Sekcje inwestycji" className="mt-3 flex flex-wrap gap-2">
-            {[["zadania", "Zadania"], ["dokumenty", "Dokumenty"], ["sprawozdania", "Sprawozdania"], ["finanse", "Finanse"]]
+            {[["rozmowa", "Rozmowa"], ["zadania", "Zadania"], ["dokumenty", "Dokumenty"], ["sprawozdania", "Sprawozdania"], ["finanse", "Finanse"]]
               .map(([id, label]) => <a key={id} className={button} href={"#" + id}>{label}</a>)}
           </nav>
         </header>
+        <ProjectRoom organizationId={organizationId} investmentId={investmentId} panel={panel} revision={revision}
+          onChange={() => setRevision(value => value + 1)}/>
         {actionError && <p role="alert" className="text-rose-200">{actionError}</p>}
         <div className="grid gap-3 md:grid-cols-2">
           <Section id="zadania" title="Zadania">
             {!panel.tasks.length && <p className="text-sm text-slate-300">Brak przypisanych zadań.</p>}
             <ul className="divide-y divide-white/10">
-              {panel.tasks.map(task => <li key={task.id} className="break-words py-2 text-sm">
+              {panel.tasks.map(task => <li id={"task-" + task.id} key={task.id} className="break-words py-2 text-sm">
                 <strong>{task.title}</strong>
+                {/^mail-[a-f0-9]{50}$/.test(task.id) && <p><a className="text-sky-200 underline" href={"#" + task.id}
+                  onClick={() => setRevision(value => value + 1)}>E-mail źródłowy · dostęp prywatny</a></p>}
                 {task.dueDate && <p className="text-slate-300">Termin {date.format(new Date(task.dueDate))}</p>}
                 <select className={input + " mt-1 max-w-full"} value={task.status} disabled={busy}
                   aria-label={"Status zadania " + task.title} onChange={event => {
                     const status = event.target.value;
                     run(async () => {
                       await changeInvestmentTaskStatus(organizationId, investmentId, task.id, status);
-                      setPanel(current => ({ ...current, tasks: current.tasks.map(row => row.id === task.id ? { ...row, status } : row) }));
+                      setRevision(value => value + 1);
                     });
                   }}>
                   {["TODO", "IN_PROGRESS", "DONE"].map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
@@ -285,7 +290,7 @@ function InvestmentPanel({ organizationId, investmentId }) {
           </form>
           <AttachRecords organizationId={organizationId} investmentId={investmentId} onAttached={() => setRevision(value => value + 1)}/>
         </Section>}
-        <Finance organizationId={organizationId} investmentId={investmentId}/>
+        <Finance key={revision} organizationId={organizationId} investmentId={investmentId}/>
         <Section title="Agenci">
           <div className="flex flex-wrap gap-2">
             <Link className={button} href={"/chat?" + new URLSearchParams({ organizationId, investmentId })}>General Agent</Link>

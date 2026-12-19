@@ -201,7 +201,7 @@ function CompanyWorkspaceScope({id}){
      </div>
     </section>
     <nav aria-label="Szybkie działania firmy" className="mt-4 rounded-3xl border border-slate-600 bg-[#14223d] p-5 shadow-sm sm:p-7">
-     <h2 className="text-lg font-bold text-slate-50">Na dziś <span className="text-sky-200">· {org.displayName||org.name}</span></h2>
+     <h2 className="text-lg font-bold text-slate-50">Dzisiaj <span className="text-sky-200">· {org.displayName||org.name}</span></h2>
      <p className="mt-1 text-sm text-slate-300">Zadania, projekty i finanse tej firmy w jednym miejscu.</p>
      <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
       <button type="button" onClick={()=>{setTaskFilter("OPEN");setTab("tasks");document.getElementById("company-workspace-tabs")?.scrollIntoView({block:"start"});}}
@@ -212,13 +212,19 @@ function CompanyWorkspaceScope({id}){
        WhatsApp <span className="text-xs font-normal">(podgląd)</span>
       </a>}
       <Link href={"/company/"+encodeURIComponent(id)+"/investments"} className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-cyan-300/25 bg-cyan-300/10 px-3 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200">
-       <BriefcaseBusiness size={18} aria-hidden="true"/> Inwestycje
+       <BriefcaseBusiness size={18} aria-hidden="true"/> Inwestycje i rozmowy
       </Link>
       <Link href={"/company/"+encodeURIComponent(id)+"/finance"} className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-violet-300/25 bg-violet-300/10 px-3 text-sm font-semibold text-violet-100 hover:bg-violet-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-200">
        <Wallet size={18} aria-hidden="true"/> Finanse i KSeF
       </Link>
      </div>
     </nav>
+    <section className="mt-4 rounded-2xl border border-amber-200/25 bg-[#14223d] p-4">
+     <h2 className="font-bold text-amber-100">Wymaga decyzji</h2>
+     {urgentTasks.length ? urgentTasks.map(t=><p key={t.id} className="mt-1 break-words">{t.title} · {t.dueDate?date(t.dueDate):"bez terminu"}</p>) :
+       <p className="text-sm text-slate-300">Brak otwartych zadań firmowych o wysokim lub pilnym priorytecie.</p>}
+     <Link href={"/company/"+encodeURIComponent(id)+"/investments"} className="mt-2 inline-flex min-h-11 items-center font-semibold text-cyan-200 underline">Otwórz rozmowę projektu</Link>
+    </section>
     {isAdmin&&org.slug?.toLowerCase()==="dekonica"&&<HeatPumpQuote key={id}/>}
     {isOwner&&<div id="company-today-whatsapp" tabIndex={-1} className="scroll-mt-4"><CompanyTodayWhatsApp key={"today-"+id} organizationId={id}/></div>}
     <WhatsAppRoutineReplies key={id} organizationId={id}/>
@@ -290,7 +296,7 @@ function CompanyWorkspaceScope({id}){
       <span className="flex min-w-0 items-center gap-3">
         <span className="rounded-xl bg-cyan-400/15 p-3 text-cyan-200"><BriefcaseBusiness size={24}/></span>
         <span className="min-w-0"><strong className="block text-base">Inwestycje {org.displayName||org.name}</strong>
-          <span className="mt-1 block text-xs text-slate-200">Wspólne projekty zespołu: Mielno, Zgorzelec i kolejne · dostęp również dla pracowników bez finansów</span>
+          <span className="mt-1 block text-xs text-slate-200">Rozmowy i zadania przypisanych projektów · finanse wymagają osobnego dostępu</span>
         </span>
       </span>
       <span className="shrink-0 text-xs font-bold text-cyan-200">Otwórz inwestycje</span>
