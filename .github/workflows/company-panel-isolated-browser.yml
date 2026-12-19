@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b388a8a6f66d2cb5faf13b8dc1a4f64d51b096ff
+          ref: 208a4c8a06442caaf8e3838f983467229d2073e0
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = b388a8a6f66d2cb5faf13b8dc1a4f64d51b096ff
+      - run: test "$(git rev-parse HEAD)" = 208a4c8a06442caaf8e3838f983467229d2073e0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -34,7 +34,7 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/company-fixture.cjs" <<'JS'
           const http = require("node:http");
-          const company = (id, name, role) => ({id, name, slug:id, role, status:"ACTIVE"});
+          const company = (id, name, role) => ({id, name, slug:["fixture-a","fixture-m"].includes(id)?"dekonica":id, role, status:"ACTIVE"});
           const a = company("fixture-a", "Synthetic Company A", "OWNER");
           const b = company("fixture-b", "Synthetic Company B", "MEMBER");
           const m = company("fixture-m", "Synthetic Member", "MEMBER");
@@ -50,6 +50,7 @@ jobs:
             if(p==="/api/auth/me") return json({success:true,user:{id:"synthetic-user",email:"fixture@example.invalid"}});
             if(p==="/api/organizations") return json({success:true,data:[a,b,m]});
             if(p==="/api/organizations/fixture-a/workspace") return json({success:true,data:{company:a,tasks}});
+            if(p==="/api/organizations/fixture-o/workspace") return json({success:true,data:{company:company("fixture-o","Unrelated Owner","OWNER"),tasks}});
             if(p==="/api/organizations/fixture-m/workspace") return json({success:true,data:{company:m,tasks:[]}});
             if(p==="/api/organizations/fixture-b/workspace") return setTimeout(()=>json({error:"Synthetic access denied"},403),1500);
             if(p==="/api/organizations/fixture-wrong/workspace") return json({success:true,data:{company:a,tasks}});
@@ -141,6 +142,24 @@ jobs:
               assert.equal(theme.main,"rgb(8, 14, 32)");
               assert.equal(theme.hero,"rgb(20, 34, 61)");
               assert.ok(theme.ctaHeight>=48);
+              const writesBeforeQuote=posts.length;
+              await page.getByText("Wycena pompy ciepła",{exact:true}).click();
+              const quote=page.locator("#company-heat-pump-quote");
+              await quote.getByLabel("Moc pompy (kW)").fill("12");
+              await quote.getByLabel("Zakres prac").fill("Montaż i uruchomienie TEST");
+              await quote.getByLabel("Cena sprzedaży netto (zł)").fill("42 900,00");
+              assert.equal(await quote.getByRole("link",{name:/Pobierz lokalny/}).count(),0);
+              await quote.getByLabel("Pełny koszt realizacji netto (zł)").fill("50 000");
+              await quote.getByText("Cena jest poniżej wpisanego kosztu.").waitFor();
+              await quote.getByLabel("Pełny koszt realizacji netto (zł)").fill("30 000");
+              assert.match(await quote.getByRole("status").textContent(),/12\u00a0900,00.*30,07%/s);
+              const [download]=await Promise.all([page.waitForEvent("download"),quote.getByRole("link",{name:/Pobierz lokalny/}).click()]);
+              const draft=require("node:fs").readFileSync(await download.path(),"utf8");
+              assert.match(draft,/Montaż i uruchomienie TEST/);
+              assert.doesNotMatch(draft,/30\s000|12\s900|marża/i);
+              assert.equal(posts.length,writesBeforeQuote);
+              assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth));
+              console.log("Dekonica complete inputs, correct margin, local buyer file and no writes PASS");
               await assertContrast(hero.locator("h1, p, a"),"company hero");
               await assertContrast(panel.locator("h2, p, a, button"),"company shortcuts");
               assert.equal(await panel.getByRole("link",{name:/WhatsApp/}).count(),1);
@@ -165,8 +184,12 @@ jobs:
               await page.getByRole("alert").filter({hasText:"Brak danych wybranej firmy"}).waitFor();
               assert.equal(await panel.count(),0);
               assert.equal(await page.getByText("Synthetic open one",{exact:true}).count(),0);
+              await page.goto(base+"/company/fixture-o");
+              await page.getByRole("heading",{name:/Na dziś.*Unrelated Owner/}).waitFor();
+              assert.equal(await page.locator("#company-heat-pump-quote").count(),0);
               await page.goto(base+"/company/fixture-m");
               await panel.getByRole("heading",{name:/Synthetic Member/}).waitFor();
+              assert.equal(await page.locator("#company-heat-pump-quote").count(),0);
               assert.equal(await panel.getByRole("link",{name:/WhatsApp/}).count(),0);
               await page.getByRole("link",{name:"Zapytaj PrzemAI",exact:true}).click();
               await page.waitForURL(url=>url.pathname==="/chat"&&url.searchParams.get("firma")==="fixture-m");
