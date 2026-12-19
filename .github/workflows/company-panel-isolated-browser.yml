@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 24da5e60e20bed69c078c05a800d94317aa0809e
+          ref: 713ff168e147d2ef10757515141f0727929764b4
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 24da5e60e20bed69c078c05a800d94317aa0809e
+      - run: test "$(git rev-parse HEAD)" = 713ff168e147d2ef10757515141f0727929764b4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -34,7 +34,7 @@ jobs:
           set -euo pipefail
           cat > "$RUNNER_TEMP/company-fixture.cjs" <<'JS'
           const http = require("node:http");
-          const company = (id, name, role) => ({id, name, slug:id, role});
+          const company = (id, name, role) => ({id, name, slug:id, role, status:"ACTIVE"});
           const a = company("fixture-a", "Synthetic Company A", "OWNER");
           const b = company("fixture-b", "Synthetic Company B", "MEMBER");
           const m = company("fixture-m", "Synthetic Member", "MEMBER");
@@ -71,7 +71,8 @@ jobs:
               const narrow = width === 390;
               const page = await browser.newPage({viewport:{width,height:narrow?844:900},isMobile:narrow,hasTouch:narrow,deviceScaleFactor:1});
               const base = "http://127.0.0.1:3282";
-              await page.route("**/*",route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+              let posts=0;
+              await page.route("**/*",route=>{if(route.request().method()==="POST"){posts++;return route.abort();}return new URL(route.request().url()).origin===base?route.continue():route.abort();});
               await page.goto(base+"/");
               const landing = page.getByRole("region",{name:"Co chcesz dziś załatwić?"});
               const chooser = page.getByRole("region",{name:"Wybór spółki"});
@@ -91,8 +92,10 @@ jobs:
               assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth));
               await page.getByRole("button",{name:"Uproszczony",exact:true}).click();
               await page.getByRole("button",{name:"Uproszczony",exact:true,pressed:true}).waitFor();
-              await landing.getByRole("link",{name:"Otwórz rozmowę"}).click();
-              await page.waitForURL("**/chat");
+              await landing.getByRole("link",{name:"Zapytaj o Synthetic Company A"}).click();
+              await page.waitForURL(url=>url.pathname==="/chat"&&url.searchParams.get("firma")==="fixture-a");
+              await page.getByText("Zakres firmy: Synthetic Company A",{exact:true}).waitFor();
+              assert.ok(await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).isEnabled());
               await page.goBack();
               await landing.getByRole("heading",{level:1}).waitFor();
               await actions.getByRole("link",{name:"Panel firmy"}).click();
@@ -103,7 +106,7 @@ jobs:
               const hero=page.getByRole("region",{name:"Co chcesz dziś załatwić?"});
               await hero.getByText("Dzień dobry",{exact:true}).waitFor();
               const cta=hero.getByRole("link",{name:"Zapytaj PrzemAI",exact:true});
-              assert.equal(await cta.getAttribute("href"),"/chat");
+              assert.equal(await cta.getAttribute("href"),"/chat?firma=fixture-a");
               assert.equal(await hero.locator("input,textarea").count(),0);
               assert.ok((await cta.getAttribute("aria-describedby"))==="company-chat-handoff");
               assert.match(await hero.locator("#company-chat-handoff").textContent(),/Synthetic Company A/);
@@ -137,8 +140,18 @@ jobs:
               await panel.getByRole("heading",{name:/Synthetic Member/}).waitFor();
               assert.equal(await panel.getByRole("link",{name:/WhatsApp/}).count(),0);
               await page.getByRole("link",{name:"Zapytaj PrzemAI",exact:true}).click();
-              await page.waitForURL("**/chat");
-              assert.equal(new URL(page.url()).search,"");
+              await page.waitForURL(url=>url.pathname==="/chat"&&url.searchParams.get("firma")==="fixture-m");
+              await page.getByText("Zakres firmy: Synthetic Member",{exact:true}).waitFor();
+              await page.goto(base+"/chat?firma=revoked");
+              await page.getByRole("alert").filter({hasText:"Nie potwierdzono dostępu do wybranej firmy"}).waitFor();
+              assert.ok(await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).isDisabled());
+              assert.ok(await page.getByRole("button",{name:"Wyślij wiadomość"}).isDisabled());
+              assert.equal(await page.getByText(/Zakres firmy: Synthetic/).count(),0);
+              await page.goto(base+"/");
+              await chooser.getByRole("button",{name:"Konto osobiste"}).click();
+              await landing.getByRole("link",{name:"Otwórz rozmowę"}).click();
+              await page.waitForURL(url=>url.pathname==="/chat"&&url.search==="");
+              assert.equal(posts,0);
               console.log("light theme, real assistant handoff, delayed/denied scope, mismatched payload, and member role PASS");
             } finally { await browser.close(); }
           })().catch(error=>{console.error(error);process.exitCode=1;});
