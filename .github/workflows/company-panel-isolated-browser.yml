@@ -71,8 +71,8 @@ jobs:
               const narrow = width === 390;
               const page = await browser.newPage({viewport:{width,height:narrow?844:900},isMobile:narrow,hasTouch:narrow,deviceScaleFactor:1});
               const base = "http://127.0.0.1:3282";
-              let posts=0, api=[];
-              await page.route("**/*",route=>{const url=new URL(route.request().url());if(url.pathname.startsWith("/api/"))api.push(url.pathname);if(route.request().method()==="POST"){posts++;return route.abort();}return url.origin===base?route.continue():route.abort();});
+              let posts=[], api=[];
+              await page.route("**/*",route=>{const url=new URL(route.request().url());if(url.pathname.startsWith("/api/"))api.push(url.pathname);if(route.request().method()==="POST"){if(url.origin!==base||url.pathname!=="/api/chat")throw Error("Unexpected write: "+url.pathname); posts.push(route.request().postDataJSON()); const answer="Synthetic response"; return route.fulfill({json:{success:true,conversationId:"synthetic-conversation",answer,message:{id:"synthetic-reply",role:"assistant",content:answer}}});}return url.origin===base?route.continue():route.abort();});
               await page.goto(base+"/");
               const landing = page.getByRole("region",{name:"Co chcesz dziś załatwić?"});
               const chooser = page.getByRole("region",{name:"Wybór spółki"});
@@ -95,7 +95,12 @@ jobs:
               await landing.getByRole("link",{name:"Zapytaj o Synthetic Company A"}).click();
               await page.waitForURL(url=>url.pathname==="/chat"&&url.searchParams.get("firma")==="fixture-a");
               await page.getByText("Zakres firmy: Synthetic Company A",{exact:true}).waitFor();
-              assert.ok(await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).isEnabled());
+              assert.equal(posts.length,0);
+              await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).fill("Synthetic company question");
+              await page.getByRole("button",{name:"Wyślij wiadomość"}).click();
+              await page.getByText("Synthetic response",{exact:true}).waitFor();
+              assert.equal(posts[0].organizationId,"fixture-a");
+              assert.equal(posts[0].conversationId,null);
               await page.goBack();
               await landing.getByRole("heading",{level:1}).waitFor();
               await actions.getByRole("link",{name:"Panel firmy"}).click();
@@ -165,8 +170,15 @@ jobs:
               await page.getByText("Zakres osobisty",{exact:true}).waitFor();
               assert.ok(await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).isEnabled());
               assert.equal(await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).inputValue(),"");
-              assert.deepEqual(api.filter(p=>p!=="/api/auth/me"),[]);
-              assert.equal(posts,0);
+              assert.deepEqual(api.filter(p=>!["/api/auth/me","/api/tasks","/api/organizations"].includes(p)),[]);
+              assert.equal(await page.getByText(/Zakres firmy:/).count(),0);
+              assert.equal(posts.length,1);
+              await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).fill("Synthetic personal question");
+              await page.getByRole("button",{name:"Wyślij wiadomość"}).click();
+              await page.getByText("Synthetic response",{exact:true}).waitFor();
+              assert.equal(posts.length,2);
+              assert.equal(Object.hasOwn(posts[1],"organizationId"),false);
+              assert.equal(posts[1].conversationId,null);
               console.log("light theme, real assistant handoff, delayed/denied scope, mismatched payload, and member role PASS");
             } finally { await browser.close(); }
           })().catch(error=>{console.error(error);process.exitCode=1;});
