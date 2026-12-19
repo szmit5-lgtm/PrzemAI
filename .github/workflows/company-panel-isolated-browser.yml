@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 66f96a277d6077be847c106ff38021eb4c160ae2
+          ref: 24da5e60e20bed69c078c05a800d94317aa0809e
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 66f96a277d6077be847c106ff38021eb4c160ae2
+      - run: test "$(git rev-parse HEAD)" = 24da5e60e20bed69c078c05a800d94317aa0809e
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -72,7 +72,32 @@ jobs:
               const page = await browser.newPage({viewport:{width,height:narrow?844:900},isMobile:narrow,hasTouch:narrow,deviceScaleFactor:1});
               const base = "http://127.0.0.1:3282";
               await page.route("**/*",route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
-              await page.goto(base+"/company/fixture-a");
+              await page.goto(base+"/");
+              const landing = page.getByRole("region",{name:"Co chcesz dziś załatwić?"});
+              const chooser = page.getByRole("region",{name:"Wybór spółki"});
+              await landing.getByRole("heading",{level:1}).waitFor();
+              assert.equal(new URL(page.url()).pathname,"/");
+              assert.equal(await landing.evaluate(e=>getComputedStyle(e.closest("main")).backgroundColor),"rgb(246, 247, 250)");
+              assert.equal(await landing.evaluate(e=>getComputedStyle(e).backgroundColor),"rgb(255, 255, 255)");
+              assert.equal(await landing.locator("input,textarea").count(),0);
+              assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth));
+              assert.equal(await page.getByRole("navigation",{name:"Działania wybranej spółki"}).count(),0);
+              await chooser.getByRole("button",{name:"Synthetic Company A",exact:true}).click();
+              await chooser.getByRole("button",{name:"Synthetic Company A",exact:true,pressed:true}).waitFor();
+              const actions=page.getByRole("navigation",{name:"Działania wybranej spółki"});
+              assert.equal(await actions.getByRole("link",{name:"Panel firmy"}).getAttribute("href"),"/company/fixture-a");
+              assert.equal(await actions.getByRole("link",{name:"Inwestycje"}).getAttribute("href"),"/company/fixture-a/investments");
+              assert.equal(await actions.getByRole("link",{name:"Finanse i KSeF"}).getAttribute("href"),"/company/fixture-a/finance");
+              assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth));
+              await page.getByRole("button",{name:"Uproszczony",exact:true}).click();
+              await page.getByRole("button",{name:"Uproszczony",exact:true,pressed:true}).waitFor();
+              await landing.getByRole("link",{name:"Otwórz rozmowę"}).click();
+              await page.waitForURL("**/chat");
+              await page.goBack();
+              await landing.getByRole("heading",{level:1}).waitFor();
+              await actions.getByRole("link",{name:"Panel firmy"}).click();
+              await page.waitForURL("**/company/fixture-a");
+              console.log("landing: light render, scoped actions, dashboard mode, existing assistant and company navigation PASS");
               const panel = page.getByRole("navigation",{name:"Szybkie działania firmy"});
               await panel.getByRole("heading",{name:/Synthetic Company A/}).waitFor();
               const hero=page.getByRole("region",{name:"Co chcesz dziś załatwić?"});
