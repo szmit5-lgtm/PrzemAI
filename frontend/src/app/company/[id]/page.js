@@ -27,6 +27,9 @@ const date=value=>{
 };
 export default function CompanyWorkspace(){
  const {id}=useParams();
+ return <CompanyWorkspaceScope key={id} id={id}/>;
+}
+function CompanyWorkspaceScope({id}){
  const [data,setData]=useState(null);
  const [members,setMembers]=useState([]);
  const [tab,setTab]=useState("tasks");
@@ -50,20 +53,21 @@ export default function CompanyWorkspace(){
  const [hostname,setHostname]=useState("");
  const [dnsRecord,setDnsRecord]=useState(null);
  const [dnsBusy,setDnsBusy]=useState("");
- const org=data?.company;
- const tasks=data?.tasks||[];
+ const scopedData=!loading&&data?.revision===refresh&&data.payload?.company?.id===id?data.payload:null;
+ const org=scopedData?.company;
+ const tasks=scopedData?.tasks||[];
  const openTasks=tasks.filter(t=>t.status!=="DONE");
  const urgentTasks=openTasks.filter(t=>["HIGH","URGENT"].includes(t.priority));
- const visibleTasks=taskFilter==="ALL"?tasks:tasks.filter(t=>t.status===taskFilter);
+ const visibleTasks=taskFilter==="OPEN"?openTasks:taskFilter==="ALL"?tasks:tasks.filter(t=>t.status===taskFilter);
  const isAdmin=["OWNER","ADMIN"].includes(org?.role);
  const isOwner=org?.role==="OWNER";
  useEffect(()=>{
   if(!id)return;
-  let active=true;setLoading(true);setError("");
+  let active=true;setLoading(true);setData(null);setMembers([]);setError("");
   getOrganizationWorkspace(id).then(async r=>{
    if(!active)return;
-   if(!r?.data?.company)throw Error("Brak danych firmy.");
-   setData(r.data);
+   if(r?.data?.company?.id!==id)throw Error("Brak danych wybranej firmy.");
+   setData({revision:refresh,payload:r.data});
    const company=r.data.company;
    setDisplayName(company.displayName||company.name);
    setLogoUrl(company.logoUrl||"");
@@ -188,7 +192,26 @@ export default function CompanyWorkspace(){
       <span>Ta przestrzeń posiada własne zadania i dostęp zespołu. Istniejące faktury KSeF, historia, agent finansowy i rozmowy ze starego konta nie są tu jeszcze przeniesione ani współdzielone. Nie traktuj widoku osobistego jako finansów tej firmy.</span>
      </div>
     </section>
-    {isOwner&&<CompanyTodayWhatsApp key={"today-"+id} organizationId={id}/>}
+    <nav aria-label="Szybkie działania firmy" className="mt-4 rounded-3xl border border-sky-300/20 bg-gradient-to-br from-sky-500/10 via-[#12223b] to-[#11182d] p-4 sm:p-5">
+     <h2 className="text-lg font-bold text-white">Na dziś <span className="text-sky-200">· {org.displayName||org.name}</span></h2>
+     <p className="mt-1 text-sm text-slate-300">Zadania, projekty i finanse tej firmy w jednym miejscu.</p>
+     <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <button type="button" onClick={()=>{setTaskFilter("OPEN");setTab("tasks");document.getElementById("company-workspace-tabs")?.scrollIntoView({block:"start"});}}
+       className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 px-3 text-left text-sm font-semibold text-sky-100 hover:bg-sky-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200">
+       <CheckCircle2 size={18} aria-hidden="true"/> Otwarte zadania ({openTasks.length})
+      </button>
+      {isOwner&&<a href="#company-today-whatsapp" className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-emerald-300/25 bg-emerald-300/10 px-3 text-sm font-semibold text-emerald-100 hover:bg-emerald-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-200">
+       WhatsApp <span className="text-xs font-normal">(podgląd)</span>
+      </a>}
+      <Link href={"/company/"+encodeURIComponent(id)+"/investments"} className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-cyan-300/25 bg-cyan-300/10 px-3 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200">
+       <BriefcaseBusiness size={18} aria-hidden="true"/> Inwestycje
+      </Link>
+      <Link href={"/company/"+encodeURIComponent(id)+"/finance"} className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-violet-300/25 bg-violet-300/10 px-3 text-sm font-semibold text-violet-100 hover:bg-violet-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-200">
+       <Wallet size={18} aria-hidden="true"/> Finanse i KSeF
+      </Link>
+     </div>
+    </nav>
+    {isOwner&&<div id="company-today-whatsapp" tabIndex={-1} className="scroll-mt-4"><CompanyTodayWhatsApp key={"today-"+id} organizationId={id}/></div>}
     <WhatsAppRoutineReplies key={id} organizationId={id}/>
     <section aria-label="Pulpit firmy" className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
      {[
@@ -315,7 +338,7 @@ export default function CompanyWorkspace(){
       <section className="min-w-0 overflow-hidden rounded-3xl border border-white/10 bg-[#111c35] p-4 sm:p-6">
        <h2 className="text-xl font-bold">Zadania {org.displayName||org.name}</h2>
        <p className="mt-1 text-xs text-slate-400">{tasks.length} widocznych zadań tej firmy</p>
-       <div className="mt-3 flex flex-wrap gap-2" aria-label="Filtr statusu zadań">{[["ALL","Wszystkie"],["TODO","Do zrobienia"],["IN_PROGRESS","W trakcie"],["DONE","Zakończone"]].map(([key,label])=><button key={key} type="button" aria-pressed={taskFilter===key} onClick={()=>setTaskFilter(key)} className={"min-h-10 rounded-lg border px-3 text-xs font-semibold "+(taskFilter===key?"border-violet-300 bg-violet-500/25 text-white":"border-white/15 text-slate-300")}>{label}</button>)}</div>
+       <div className="mt-3 flex flex-wrap gap-2" aria-label="Filtr statusu zadań">{[["ALL","Wszystkie"],["OPEN","Otwarte"],["TODO","Do zrobienia"],["IN_PROGRESS","W trakcie"],["DONE","Zakończone"]].map(([key,label])=><button key={key} type="button" aria-pressed={taskFilter===key} onClick={()=>setTaskFilter(key)} className={"min-h-10 rounded-lg border px-3 text-xs font-semibold "+(taskFilter===key?"border-violet-300 bg-violet-500/25 text-white":"border-white/15 text-slate-300")}>{label}</button>)}</div>
        <div className="mt-4 max-h-[760px] space-y-3 overflow-y-auto pr-1">
         {visibleTasks.map(t=><article key={t.id} className="min-w-0 rounded-2xl border border-white/10 bg-[#192844] p-4">
          <div className="flex flex-wrap items-center justify-between gap-2">
