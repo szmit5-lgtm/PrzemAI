@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 713ff168e147d2ef10757515141f0727929764b4
+          ref: f6cf3cde6d35a0291b8183c0f8b4e3563ce64a45
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 713ff168e147d2ef10757515141f0727929764b4
+      - run: test "$(git rev-parse HEAD)" = f6cf3cde6d35a0291b8183c0f8b4e3563ce64a45
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -71,8 +71,8 @@ jobs:
               const narrow = width === 390;
               const page = await browser.newPage({viewport:{width,height:narrow?844:900},isMobile:narrow,hasTouch:narrow,deviceScaleFactor:1});
               const base = "http://127.0.0.1:3282";
-              let posts=0;
-              await page.route("**/*",route=>{if(route.request().method()==="POST"){posts++;return route.abort();}return new URL(route.request().url()).origin===base?route.continue():route.abort();});
+              let posts=0, api=[];
+              await page.route("**/*",route=>{const url=new URL(route.request().url());if(url.pathname.startsWith("/api/"))api.push(url.pathname);if(route.request().method()==="POST"){posts++;return route.abort();}return url.origin===base?route.continue():route.abort();});
               await page.goto(base+"/");
               const landing = page.getByRole("region",{name:"Co chcesz dziś załatwić?"});
               const chooser = page.getByRole("region",{name:"Wybór spółki"});
@@ -142,15 +142,30 @@ jobs:
               await page.getByRole("link",{name:"Zapytaj PrzemAI",exact:true}).click();
               await page.waitForURL(url=>url.pathname==="/chat"&&url.searchParams.get("firma")==="fixture-m");
               await page.getByText("Zakres firmy: Synthetic Member",{exact:true}).waitFor();
+              api=[];
+              await page.goto(base+"/chat?firma=fixture-b");
+              await page.getByRole("alert").filter({hasText:"Nie potwierdzono dostępu do wybranej firmy"}).waitFor();
+              assert.deepEqual(api.filter(p=>p.endsWith("/workspace")),["/api/organizations/fixture-b/workspace"]);
+              assert.ok(await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).isDisabled());
+              api=[];
               await page.goto(base+"/chat?firma=revoked");
               await page.getByRole("alert").filter({hasText:"Nie potwierdzono dostępu do wybranej firmy"}).waitFor();
               assert.ok(await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).isDisabled());
               assert.ok(await page.getByRole("button",{name:"Wyślij wiadomość"}).isDisabled());
               assert.equal(await page.getByText(/Zakres firmy: Synthetic/).count(),0);
+              assert.deepEqual(api.filter(p=>p.endsWith("/workspace")),[]);
+              assert.ok(await page.getByRole("link",{name:"Otwórz zwykły widok rozmów"}).isVisible());
               await page.goto(base+"/");
               await chooser.getByRole("button",{name:"Konto osobiste"}).click();
               await landing.getByRole("link",{name:"Otwórz rozmowę"}).click();
-              await page.waitForURL(url=>url.pathname==="/chat"&&url.search==="");
+              await page.waitForURL(url=>url.pathname==="/chat"&&url.searchParams.get("zakres")==="osobisty");
+              await page.getByText("Zakres osobisty",{exact:true}).waitFor();
+              api=[];
+              await page.goto(base+"/chat?zakres=osobisty&firma=fixture-a&organizationId=fixture-a&investmentId=private&conversationId=private");
+              await page.getByText("Zakres osobisty",{exact:true}).waitFor();
+              assert.ok(await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).isEnabled());
+              assert.equal(await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).inputValue(),"");
+              assert.deepEqual(api.filter(p=>p!=="/api/auth/me"),[]);
               assert.equal(posts,0);
               console.log("light theme, real assistant handoff, delayed/denied scope, mismatched payload, and member role PASS");
             } finally { await browser.close(); }
