@@ -9,6 +9,7 @@ import Navbar from "../../components/Navbar";
 import UserMenu from "../../components/UserMenu";
 import WhatsAppRoutineReplies from "./WhatsAppRoutineReplies";
 import CompanyTodayWhatsApp from "./CompanyTodayWhatsApp";
+import HeatPumpQuote from "./HeatPumpQuote";
 import CompanyDocuments from "./CompanyDocuments";
 import DocumentScopeSwitcher from "../../components/DocumentScopeSwitcher";
 import {
@@ -218,6 +219,7 @@ function CompanyWorkspaceScope({id}){
       </Link>
      </div>
     </nav>
+    {isAdmin&&org.slug?.toLowerCase()==="dekonica"&&<HeatPumpQuote key={id}/>}
     {isOwner&&<div id="company-today-whatsapp" tabIndex={-1} className="scroll-mt-4"><CompanyTodayWhatsApp key={"today-"+id} organizationId={id}/></div>}
     <WhatsAppRoutineReplies key={id} organizationId={id}/>
     <section aria-label="Pulpit firmy" className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
