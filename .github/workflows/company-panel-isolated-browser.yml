@@ -59,7 +59,8 @@ jobs:
           JS
           node "$RUNNER_TEMP/company-fixture.cjs" & fixture=$!
           trap 'kill "$fixture" "$web" 2>/dev/null || true' EXIT
-          API_PROXY_TARGET=http://127.0.0.1:3281 NEXT_TELEMETRY_DISABLED=1 npm run dev -- --webpack --hostname 127.0.0.1 --port 3282 > "$RUNNER_TEMP/company-next.log" 2>&1 & web=$!
+          API_PROXY_TARGET=http://127.0.0.1:3281 NEXT_TELEMETRY_DISABLED=1 npm run build
+          API_PROXY_TARGET=http://127.0.0.1:3281 NEXT_TELEMETRY_DISABLED=1 npm run start -- --hostname 127.0.0.1 --port 3282 > "$RUNNER_TEMP/company-next.log" 2>&1 & web=$!
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3282/api/auth/me
           cat > "$RUNNER_TEMP/company-browser/check.cjs" <<'JS'
           const assert = require("node:assert/strict");
@@ -71,6 +72,8 @@ jobs:
               assert.ok([390,1440].includes(width));
               const narrow = width === 390;
               const page = await browser.newPage({viewport:{width,height:narrow?844:900},isMobile:narrow,hasTouch:narrow,deviceScaleFactor:1});
+              page.on("pageerror",error=>console.error("Browser runtime error:",error.stack||error.message));
+              page.on("console",msg=>{if(msg.type()==="error")console.error("Browser console:",msg.text());});
               const base = "http://127.0.0.1:3282";
               async function assertContrast(locator,name) {
                 const results = await locator.evaluateAll(elements=>{
