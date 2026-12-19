@@ -227,9 +227,9 @@ export default function HomePage() {
       <h1 id="dashboard-assistant-heading" className="mt-2 break-words text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">Co chcesz dziś załatwić?</h1>
       <p className="mt-2 max-w-md text-sm leading-6 text-slate-700">Zacznij od pytania o sprawę, która jest dziś dla Ciebie ważna. Nie musisz wybierać agenta.</p>
       <div className="mt-5 flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
-       <Link href="/chat" prefetch={false}
+       <Link href={selectedOrg?"/chat?firma="+encodeURIComponent(selectedOrg.id):primaryCompany?"/chat":"/chat?zakres=osobisty"} prefetch={false}
         className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700 sm:w-auto">
-        <MessageSquareText aria-hidden="true" size={18}/> Otwórz rozmowę <ArrowUpRight aria-hidden="true" size={16}/>
+        <MessageSquareText aria-hidden="true" size={18}/> {selectedOrg?"Zapytaj o "+(selectedOrg.displayName||selectedOrg.name):"Otwórz rozmowę"} <ArrowUpRight aria-hidden="true" size={16}/>
        </Link>
        <button type="button" onClick={()=>setRefresh(v=>v+1)} disabled={loading}
         className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700 disabled:opacity-60 sm:w-auto">

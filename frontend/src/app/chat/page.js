@@ -1,7 +1,8 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
+import {Suspense,useEffect,useRef,useState} from "react";
 import Link from "next/link";
+import {useSearchParams} from "next/navigation";
 import {
   ArrowLeft,Bot,ChevronRight,Clock3,Headphones,LoaderCircle,Menu,
   MessageCircle,MessageSquare,MessageSquarePlus,Mic,MicOff,Send,
@@ -14,7 +15,7 @@ import {
   parseChatSendResponse,parseChatArchiveResponse
 } from "@/lib/chatDashboardPayload";
 import {
-  sendChatMessage,getConversations,getConversation,deleteConversation,transcribeVoice,getOrganizations,
+  sendChatMessage,getConversations,getConversation,deleteConversation,transcribeVoice,getOrganizations,getOrganizationWorkspace,
   sendChatAttachment,downloadChatReport,sendChatReportToTelegram,getInvestmentPanel
 } from "@/lib/api";
 import {pollChatProgress} from "@/lib/pollChatProgress.mjs";
@@ -30,6 +31,15 @@ const starters=[
  "Podsumuj zadania i sprawy do załatwienia"
 ];
 export default function ChatPage(){
+ return <Suspense fallback={<p role="status">Otwieram rozmowę…</p>}><ChatEntry/></Suspense>;
+}
+function ChatEntry(){
+ const params=useSearchParams();
+ const personalEntry=params.get("zakres")==="osobisty";
+ const requestedCompany=personalEntry?null:params.get("firma");
+ return <ChatWorkspace key={requestedCompany===null?(personalEntry?"personal":"default"):"company:"+requestedCompany} requestedCompany={requestedCompany} personalEntry={personalEntry}/>;
+}
+function ChatWorkspace({requestedCompany,personalEntry}){
  const [conversations,setConversations]=useState([]);
  const [activeConversationId,setActiveConversationId]=useState(null);
  const [messages,setMessages]=useState([welcomeMessage]);
@@ -39,7 +49,13 @@ export default function ChatPage(){
  const [reportStatus,setReportStatus]=useState("");
  const [organizations,setOrganizations]=useState([]);
  const [organizationId,setOrganizationId]=useState("");
- const selectedScope=organizations.some(org=>org.id===organizationId)?organizationId:"";
+ const [companiesReady,setCompaniesReady]=useState(false);
+ const explicitCompany=requestedCompany!==null;
+ const pinnedEntry=explicitCompany||personalEntry;
+ const [verifiedCompany,setVerifiedCompany]=useState(null);
+ const activeCompany=explicitCompany&&verifiedCompany===requestedCompany?organizations.find(org=>org.id===requestedCompany):null;
+ const scopeBlocked=explicitCompany&&!activeCompany;
+ const selectedScope=explicitCompany?(activeCompany?.id||""):(!personalEntry&&organizations.some(org=>org.id===organizationId)?organizationId:"");
  const [loading,setLoading]=useState(false);
  const [loadingConversations,setLoadingConversations]=useState(true);
  const [loadingConversation,setLoadingConversation]=useState(false);
@@ -79,19 +95,26 @@ export default function ChatPage(){
 
  useEffect(()=>{
    let active=true;
-   getOrganizations().then(result=>{
+   if(personalEntry){setCompaniesReady(true);return;}
+   getOrganizations().then(async result=>{
      if(active&&Array.isArray(result?.data)){
        const companies=result.data.filter(org=>org.status==="ACTIVE");
        setOrganizations(companies);
+       if(explicitCompany){
+         if(!requestedCompany||!companies.some(org=>org.id===requestedCompany))return;
+         const workspace=await getOrganizationWorkspace(requestedCompany);
+         if(active&&workspace?.success===true&&workspace.data?.company?.id===requestedCompany)setVerifiedCompany(requestedCompany);
+         return;
+       }
        const remembered=[
          localStorage.getItem("przemai-primary-organization"),
          localStorage.getItem("przemai-active-organization")
        ].find(id=>companies.some(org=>org.id===id));
-       if(remembered)setOrganizationId(current=>current||remembered);
+       if(!explicitCompany&&!personalEntry&&remembered)setOrganizationId(current=>current||remembered);
      }
-   }).catch(()=>{});
+   }).catch(()=>{}).finally(()=>{if(active)setCompaniesReady(true);});
    return ()=>{active=false;};
- },[]);
+ },[explicitCompany,personalEntry,requestedCompany]);
  useEffect(()=>{
    // Even where Web Speech API is absent, MediaRecorder can capture short turns
    // for transcription by PrzemAI's existing backend.
@@ -113,7 +136,7 @@ export default function ChatPage(){
  useEffect(()=>{
    const params=new URLSearchParams(window.location.search);
    const organizationId=params.get("organizationId"),investmentId=params.get("investmentId");
-   if(!organizationId||!investmentId)return;
+   if(pinnedEntry||!organizationId||!investmentId)return;
    const controller=new AbortController();
    getInvestmentPanel(organizationId,investmentId,controller.signal).then(({data})=>{
      if(controller.signal.aborted)return;
@@ -127,7 +150,7 @@ export default function ChatPage(){
  },[]);
  useEffect(()=>{
    loadConversations();
- },[]);
+ },[pinnedEntry]);
  useEffect(()=>{
    messagesEndRef.current?.scrollIntoView({behavior:"smooth",block:"end"});
  },[messages,loading,loadingConversation]);
@@ -246,6 +269,7 @@ export default function ChatPage(){
    if(!next)window.speechSynthesis?.cancel();
  }
  async function loadConversations(){
+   if(pinnedEntry){setLoadingConversations(false);return;}
    try{
      const result=parseChatListResponse(await getConversations());
      setConversations(result);
@@ -271,18 +295,18 @@ export default function ChatPage(){
    setSidebarOpen(false);
  }
  async function openConversation(id){
-   if(loadingRef.current||loadingConversation||id===activeConversationId)return;
+   if(pinnedEntry||scopeBlocked||loadingRef.current||loadingConversation||id===activeConversationId)return;
    cancelListening();
    window.speechSynthesis?.cancel();
    setLoadingConversation(true);
    setError("");
    try{
      const result=parseChatDetailResponse(await getConversation(id),id);
+     const lastScope=result.messages.findLast(item=>item.role==="user")?.metadata?.organizationId;
      setActiveConversationId(result.id);
      setAttachment(null);
      setReportStatus("");
      setSharedId(false);
-     const lastScope=result.messages.findLast(item=>item.role==="user")?.metadata?.organizationId;
      setOrganizationId(lastScope||"");
      setMessages(result.messages?.length?result.messages.map(m=>({
        id:m.id,role:m.role,content:m.content,pending:Boolean(m.metadata?.pending),
@@ -384,7 +408,7 @@ export default function ChatPage(){
  }
  async function send(textInput){
    const text=typeof textInput==="string"?textInput.trim():message.trim();
-   if((!text&&!attachment)||loadingRef.current||loadingConversation)return;
+   if(scopeBlocked||(!text&&!attachment)||loadingRef.current||loadingConversation)return;
    loadingRef.current=true;
    setLoading(true);
    setError("");
@@ -439,7 +463,7 @@ export default function ChatPage(){
    }
  }
  const busy=loading||loadingConversation||transcribing;
- const voiceReady=voiceSupported&&!busy;
+ const voiceReady=voiceSupported&&!busy&&!scopeBlocked;
  const displayTitle=conversations.find(c=>c.id===activeConversationId)?.title;
  return <main className="h-[calc(100dvh-82px-env(safe-area-inset-bottom))] min-h-[320px] min-w-0 overflow-hidden bg-[#080e20] text-slate-100 lg:h-auto lg:min-h-screen lg:overflow-x-clip">
   <div className="mx-auto flex h-full min-h-0 w-full max-w-[1900px] min-w-0 flex-col px-0 pb-0 pt-0 sm:px-6 sm:pt-4 lg:h-auto lg:min-h-screen lg:pb-6 lg:px-8">
@@ -468,6 +492,7 @@ export default function ChatPage(){
      </div>
      <div className="max-h-[38vh] min-h-0 flex-1 space-y-1 overflow-y-auto p-3 lg:max-h-[calc(100dvh-300px)] lg:min-h-[400px]">
       {loadingConversations&&<p className="flex items-center gap-2 p-3 text-xs text-slate-400"><LoaderCircle size={16} className="animate-spin"/> Ładowanie rozmów…</p>}
+      {pinnedEntry&&<p className="p-3 text-xs leading-5 text-slate-400">Historia nie jest wczytywana w tym widoku. W zwykłym widoku rozmów nadal jest dostępna.</p>}
       {!loadingConversations&&conversationsError&&<p role="alert" className="p-3 text-xs text-rose-300">Lista rozmów jest obecnie niedostępna.</p>}
       {!loadingConversations&&!conversationsError&&conversations.length===0&&<p className="p-3 text-sm text-slate-400">Brak zapisanych rozmów. Zacznij od nowej wiadomości.</p>}
       {conversations.map(c=><div key={c.id} className={"group flex min-w-0 items-center rounded-xl border "+(c.id===activeConversationId?"border-violet-400/30 bg-violet-500/15":"border-transparent hover:border-white/10 hover:bg-white/[.045]")}>
@@ -500,7 +525,12 @@ export default function ChatPage(){
         <p className="text-[11px] text-slate-400">Rozmawiaj, planuj i zlecaj pracę agentom</p>
        </div>
       </div>
-      {organizations.length>0&&<label className="flex items-center gap-2 text-xs text-slate-300">
+      {explicitCompany&&<div className="min-w-0 max-w-full rounded-xl border border-sky-300/30 bg-sky-400/10 px-3 py-2 text-xs text-sky-100">
+       <p role={scopeBlocked&&companiesReady?"alert":"status"} className="break-words font-semibold">{activeCompany?"Zakres firmy: "+(activeCompany.displayName||activeCompany.name):companiesReady?"Nie potwierdzono dostępu do wybranej firmy. Wysyłanie jest wyłączone.":"Sprawdzam dostęp do wybranej firmy…"}</p>
+       <Link href="/chat" className="mt-1 inline-block underline">Otwórz zwykły widok rozmów</Link>
+      </div>}
+      {personalEntry&&<div className="min-w-0 max-w-full rounded-xl border border-sky-300/30 bg-sky-400/10 px-3 py-2 text-xs text-sky-100"><p role="status" className="font-semibold">Zakres osobisty</p><Link href="/chat" className="mt-1 inline-block underline">Otwórz zwykły widok rozmów</Link></div>}
+      {!pinnedEntry&&organizations.length>0&&<label className="flex items-center gap-2 text-xs text-slate-300">
        Zakres
        <select value={selectedScope} onChange={event=>setOrganizationId(event.target.value)}
         disabled={busy||listening} className="max-w-48 rounded-xl border border-white/15 bg-[#18243f] px-2 py-2 text-slate-100">
@@ -527,7 +557,7 @@ export default function ChatPage(){
          <h2 className="mt-4 text-2xl font-extrabold">W czym mogę pomóc?</h2>
          <p className="mt-2 text-sm leading-6 text-slate-400">Twój asystent do spraw firmowych, organizacji pracy i kontaktu z agentami.</p>
          <div className="mt-5 grid gap-2 sm:grid-cols-3">
-          {starters.map((prompt,i)=><button key={i} type="button" disabled={busy} onClick={()=>send(prompt)}
+          {starters.map((prompt,i)=><button key={i} type="button" disabled={busy||scopeBlocked} onClick={()=>send(prompt)}
            className="min-h-16 rounded-xl border border-white/10 bg-[#1a2746] p-3 text-left text-xs leading-5 text-slate-200 hover:border-violet-400/40 hover:bg-[#223459] disabled:opacity-50">{prompt}</button>)}
          </div>
         </div>}
@@ -552,7 +582,7 @@ export default function ChatPage(){
      <div className="min-w-0 shrink-0 border-t border-white/10 bg-[#101a33] px-3 pb-[calc(12px+env(safe-area-inset-bottom,0px))] pt-3 sm:px-6 sm:pb-4 sm:pt-4">
       <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
        <button type="button" aria-pressed={voiceMode} onClick={startVoiceMode}
-        disabled={!voiceSupported||busy}
+        disabled={!voiceSupported||busy||scopeBlocked}
         className={"inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-bold disabled:opacity-40 sm:flex-none "+(voiceMode
          ?"border-violet-300/40 bg-violet-500/20 text-violet-100"
          :"border-violet-400/20 bg-violet-400/10 text-violet-200")}>
@@ -573,11 +603,11 @@ export default function ChatPage(){
         :"Dotknij dużego mikrofonu i mów. Po zakończeniu wypowiedzi asystent odpowie także głosowo."}
       </p>}
       {messages.some(item=>item.pending&&(item.organizationId||"")===selectedScope)&&
-       <button type="button" disabled={busy||listening||Boolean(attachment)} onClick={()=>send("Status")}
+       <button type="button" disabled={busy||listening||scopeBlocked||Boolean(attachment)} onClick={()=>send("Status")}
         className="mb-2 text-xs text-violet-200">Sprawdź lub wznów zlecenie</button>}
       <label className="mb-2 block text-xs text-slate-300">
        Załącz PDF, DOCX, XLSX lub zdjęcie (do 4 MB)
-       <input type="file" accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg" disabled={busy||listening}
+       <input type="file" accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg" disabled={busy||listening||scopeBlocked}
         onChange={event=>{setAttachment(event.target.files?.[0]||null);event.target.value="";}}
         className="ml-2 max-w-full"/>
       </label>
@@ -594,11 +624,11 @@ export default function ChatPage(){
         {listening?<MicOff size={27}/>:<Mic size={27}/>}
        </button>
        <textarea rows={1} value={message} onChange={event=>setMessage(event.target.value)}
-        onKeyDown={handleKeyDown} disabled={busy}
+        onKeyDown={handleKeyDown} disabled={busy||scopeBlocked}
         placeholder={listening?"Słucham Twojej wypowiedzi…":"Napisz lub dotknij mikrofonu"}
         aria-label="Wiadomość do asystenta"
         className="max-h-32 min-h-14 min-w-0 flex-1 resize-y bg-transparent px-1 py-3 text-base leading-7 text-white outline-none placeholder:text-slate-500 disabled:opacity-50 sm:px-3"/>
-       <button type="button" onClick={()=>send()} disabled={busy||listening||(!message.trim()&&!attachment)}
+       <button type="button" onClick={()=>send()} disabled={busy||listening||scopeBlocked||(!message.trim()&&!attachment)}
         aria-label="Wyślij wiadomość"
         className="inline-flex min-h-14 min-w-14 shrink-0 items-center justify-center gap-2 rounded-xl bg-violet-600 px-2 text-sm font-bold text-white hover:bg-violet-500 disabled:opacity-40 sm:px-5">
         {loading?<LoaderCircle size={20} className="animate-spin"/>:<Send size={21}/>}

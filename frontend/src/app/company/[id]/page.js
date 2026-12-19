@@ -177,8 +177,8 @@ function CompanyWorkspaceScope({id}){
      <p className="text-sm font-bold text-blue-800">Dzień dobry</p>
      <h1 id="company-welcome-title" className="mt-2 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">Co chcesz dziś załatwić?</h1>
      <p className="mt-3 max-w-xl text-sm leading-6 text-slate-700">Sprawdź zadania i sprawy firmy albo przejdź do asystenta.</p>
-     <Link href="/chat" prefetch={false} aria-describedby="company-chat-handoff" className="mt-5 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-blue-700 px-5 text-sm font-bold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:w-auto">Zapytaj PrzemAI</Link>
-     <p id="company-chat-handoff" className="mt-2 text-xs leading-5 text-slate-600">Po otwarciu rozmowy wybierz firmę <strong>{org.displayName||org.name}</strong>, zanim zadasz pytanie firmowe.</p>
+     <Link href={"/chat?firma="+encodeURIComponent(id)} prefetch={false} aria-describedby="company-chat-handoff" className="mt-5 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-blue-700 px-5 text-sm font-bold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:w-auto">Zapytaj PrzemAI</Link>
+     <p id="company-chat-handoff" className="mt-2 text-xs leading-5 text-slate-600">Otworzysz rozmowę w zakresie <strong>{org.displayName||org.name}</strong>. Nic nie zostanie wysłane automatycznie.</p>
     </section>
     <section className="mt-4 min-w-0 overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-br from-white to-blue-50 p-4 sm:p-7">
      <div className="flex min-w-0 flex-wrap items-center gap-4">
