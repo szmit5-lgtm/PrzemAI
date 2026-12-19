@@ -53,7 +53,7 @@ test("chat-first hero is present in both dashboard modes and opens existing chat
   assert.ok(assistantStart >= 0 && modeLayoutStart > assistantStart);
   const hero = page.slice(assistantStart, modeLayoutStart);
   assert.match(hero, /<h1 id="dashboard-assistant-heading"/);
-  assert.match(hero, /<Link href="\/chat" prefetch=\{false\}/);
+  assert.ok(hero.includes('<Link href={selectedOrg?"/chat?firma="+encodeURIComponent(selectedOrg.id):"/chat"} prefetch={false}'));
   assert.match(hero, /Otwórz rozmowę/);
   assert.match(hero, /onClick=\{\(\)=>setRefresh\(v=>v\+1\)\}/);
   assert.match(hero, /focus-visible:outline/);
