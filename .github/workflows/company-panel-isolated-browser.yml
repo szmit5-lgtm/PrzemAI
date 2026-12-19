@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 73a297c6f4f9ed40e39d0679aff59fc02e70a4ae
+          ref: b388a8a6f66d2cb5faf13b8dc1a4f64d51b096ff
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = 73a297c6f4f9ed40e39d0679aff59fc02e70a4ae
+      - run: test "$(git rev-parse HEAD)" = b388a8a6f66d2cb5faf13b8dc1a4f64d51b096ff
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -71,15 +71,32 @@ jobs:
               const narrow = width === 390;
               const page = await browser.newPage({viewport:{width,height:narrow?844:900},isMobile:narrow,hasTouch:narrow,deviceScaleFactor:1});
               const base = "http://127.0.0.1:3282";
+              async function assertContrast(locator,name) {
+                const results = await locator.evaluateAll(elements=>{
+                  const ctx=document.createElement("canvas").getContext("2d",{willReadFrequently:true});
+                  const parse=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data];};
+                  const luminance=rgb=>rgb.slice(0,3).reduce((sum,value,i)=>{const s=value/255;return sum+[.2126,.7152,.0722][i]*(s<=.04045?s/12.92:((s+.055)/1.055)**2.4);},0);
+                  return elements.map(e=>{
+                    const foreground=parse(getComputedStyle(e).color);
+                    const layers=[];for(let p=e;p;p=p.parentElement){const bg=parse(getComputedStyle(p).backgroundColor);layers.push(bg);if(bg[3]===255)break;}
+                    const bg=layers.reverse().reduce((under,over)=>under.map((v,i)=>over[i]*over[3]/255+v*(1-over[3]/255)),[0,0,0]);
+                    const a=luminance(foreground), b=luminance(bg);
+                    return [e.textContent.trim().slice(0,80),(Math.max(a,b)+.05)/(Math.min(a,b)+.05)];
+                  });
+                });
+                assert.ok(results.length>0,name);
+                for(const [text,ratio] of results) assert.ok(ratio>=4.5,name+" "+text+" contrast="+ratio);
+              }
               let posts=[], api=[];
               await page.route("**/*",route=>{const url=new URL(route.request().url());if(url.pathname.startsWith("/api/"))api.push(url.pathname);if(route.request().method()==="POST"){if(url.origin!==base||url.pathname!=="/api/chat")throw Error("Unexpected write: "+url.pathname); posts.push(route.request().postDataJSON()); const answer="Synthetic response"; return route.fulfill({json:{success:true,conversationId:"synthetic-conversation",answer,message:{id:"synthetic-reply",role:"assistant",content:answer}}});}return url.origin===base?route.continue():route.abort();});
               await page.goto(base+"/");
               const landing = page.getByRole("region",{name:"Co chcesz dziś załatwić?"});
               const chooser = page.getByRole("region",{name:"Wybór spółki"});
               await landing.getByRole("heading",{level:1}).waitFor();
+              await assertContrast(landing.locator("h1, p, a, button"),"homepage hero");
               assert.equal(new URL(page.url()).pathname,"/");
-              assert.equal(await landing.evaluate(e=>getComputedStyle(e.closest("main")).backgroundColor),"rgb(246, 247, 250)");
-              assert.equal(await landing.evaluate(e=>getComputedStyle(e).backgroundColor),"rgb(255, 255, 255)");
+              assert.equal(await landing.evaluate(e=>getComputedStyle(e.closest("main")).backgroundColor),"rgb(8, 14, 32)");
+              assert.equal(await landing.evaluate(e=>getComputedStyle(e).backgroundColor),"rgb(20, 34, 61)");
               assert.equal(await landing.locator("input,textarea").count(),0);
               assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth));
               assert.equal(await page.getByRole("navigation",{name:"Działania wybranej spółki"}).count(),0);
@@ -87,6 +104,8 @@ jobs:
               await chooser.getByRole("button",{name:"Synthetic Company A",exact:true,pressed:true}).waitFor();
               const actions=page.getByRole("navigation",{name:"Działania wybranej spółki"});
               assert.equal(await actions.getByRole("link",{name:"Panel firmy"}).getAttribute("href"),"/company/fixture-a");
+              await assertContrast(actions.locator("a"),"homepage firm actions");
+              await assertContrast(chooser.locator("button, p").filter({visible:true}),"homepage company labels");
               assert.equal(await actions.getByRole("link",{name:"Inwestycje"}).getAttribute("href"),"/company/fixture-a/investments");
               assert.equal(await actions.getByRole("link",{name:"Finanse i KSeF"}).getAttribute("href"),"/company/fixture-a/finance");
               assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth));
@@ -108,7 +127,7 @@ jobs:
               await landing.getByRole("heading",{level:1}).waitFor();
               await actions.getByRole("link",{name:"Panel firmy"}).click();
               await page.waitForURL("**/company/fixture-a");
-              console.log("landing: light render, scoped actions, dashboard mode, existing assistant and company navigation PASS");
+              console.log("landing: dark render, scoped actions, dashboard mode, existing assistant and company navigation PASS");
               const panel = page.getByRole("navigation",{name:"Szybkie działania firmy"});
               await panel.getByRole("heading",{name:/Synthetic Company A/}).waitFor();
               const hero=page.getByRole("region",{name:"Co chcesz dziś załatwić?"});
@@ -119,9 +138,11 @@ jobs:
               assert.ok((await cta.getAttribute("aria-describedby"))==="company-chat-handoff");
               assert.match(await hero.locator("#company-chat-handoff").textContent(),/Synthetic Company A/);
               const theme = await hero.evaluate(e=>({main:getComputedStyle(e.closest("main")).backgroundColor, hero:getComputedStyle(e).backgroundColor, heading:getComputedStyle(e.querySelector("h1")).color, ctaHeight:e.querySelector("a").getBoundingClientRect().height}));
-              assert.equal(theme.main,"rgb(246, 247, 250)");
-              assert.equal(theme.hero,"rgb(255, 255, 255)");
-              assert.ok(theme.heading!=="rgb(255, 255, 255)" && theme.ctaHeight>=48);
+              assert.equal(theme.main,"rgb(8, 14, 32)");
+              assert.equal(theme.hero,"rgb(20, 34, 61)");
+              assert.ok(theme.ctaHeight>=48);
+              await assertContrast(hero.locator("h1, p, a"),"company hero");
+              await assertContrast(panel.locator("h2, p, a, button"),"company shortcuts");
               assert.equal(await panel.getByRole("link",{name:/WhatsApp/}).count(),1);
               assert.equal(await panel.getByRole("link",{name:"Inwestycje",exact:true}).getAttribute("href"),"/company/fixture-a/investments");
               assert.equal(await panel.getByRole("link",{name:/Finanse i KSeF/}).getAttribute("href"),"/company/fixture-a/finance");
@@ -185,7 +206,7 @@ jobs:
               assert.equal(posts.length,2);
               assert.equal(Object.hasOwn(posts[1],"organizationId"),false);
               assert.equal(posts[1].conversationId,null);
-              console.log("light theme, real assistant handoff, delayed/denied scope, mismatched payload, and member role PASS");
+              console.log("dark theme, real assistant handoff, delayed/denied scope, mismatched payload, and member role PASS");
             } finally { await browser.close(); }
           })().catch(error=>{console.error(error);process.exitCode=1;});
           JS
