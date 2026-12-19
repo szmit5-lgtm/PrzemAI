@@ -174,7 +174,7 @@ export default function HomePage() {
  const filteredCompanies=organizations.filter(o=>
   (o.displayName||o.name||"").toLocaleLowerCase("pl-PL").includes(companySearch.toLocaleLowerCase("pl-PL")));
  const ready=data!==null;
- return <main className="min-h-screen min-w-0 overflow-x-clip bg-[#f6f7fa] text-slate-100">
+ return <main className="min-h-screen min-w-0 overflow-x-clip bg-[#080e20] text-slate-100">
   <div className="mx-auto grid min-h-screen max-w-[2200px] min-w-0 lg:grid-cols-[205px_minmax(0,1fr)]">
    <aside className="hidden min-w-0 border-r border-violet-300/10 bg-gradient-to-b from-[#11152e] to-[#080e20] px-3 py-5 lg:flex lg:flex-col">
     <Link href="/" className="flex items-center gap-3 px-3 py-2 text-xl font-black tracking-tight">
@@ -185,14 +185,14 @@ export default function HomePage() {
      <Navbar vertical organizationId={["OWNER","ADMIN"].includes(selectedOrg?.role) ? selectedOrg.id : null}/>
     </div>
     <div className="mt-5 border-t border-white/10 pt-5">
-     <p className="px-3 text-[11px] font-bold uppercase tracking-widest text-slate-500">Przestrzenie firm</p>
+     <p className="px-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Przestrzenie firm</p>
      <div className="mt-3 space-y-1">
       {organizations.slice(0,6).map(o=><Link href={"/company/"+encodeURIComponent(o.id)} key={o.id}
         className="flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-xs text-slate-300 hover:bg-white/10">
         <Building2 size={15} className="shrink-0 text-violet-300"/>
         <span className="min-w-0 truncate">{o.displayName||o.name}</span>
       </Link>)}
-      {organizations.length===0&&<p className="px-3 text-xs leading-5 text-slate-500">Nie dodano jeszcze przestrzeni firmowej.</p>}
+      {organizations.length===0&&<p className="px-3 text-xs leading-5 text-slate-400">Nie dodano jeszcze przestrzeni firmowej.</p>}
       <Link href="/company/setup" className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-violet-300"><Plus size={15}/> Zarządzaj spółkami</Link>
      </div>
     </div>
@@ -202,37 +202,37 @@ export default function HomePage() {
     </div>
    </aside>
    <div className="min-w-0 px-3 pb-9 pt-4 sm:px-6 lg:px-7 2xl:px-5">
-    <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-slate-950 shadow-sm sm:px-5">
+    <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-600 bg-[#14223d] px-4 py-3 text-slate-50 shadow-sm sm:px-5">
      <div className="flex min-w-0 items-center gap-3">
       <span className="rounded-xl bg-violet-500/15 p-2 text-violet-300 lg:hidden"><Bot size={21}/></span>
       <div className="min-w-0">
        <p className="truncate text-sm font-bold sm:text-base">PrzemAI <span className="ml-2 font-normal text-slate-400">Panel operacyjny</span></p>
-       <p className="truncate text-[11px] text-slate-500">Agenci · Finanse · Inwestycje</p>
+       <p className="truncate text-[11px] text-slate-400">Agenci · Finanse · Inwestycje</p>
       </div>
      </div>
      <div className="flex flex-wrap items-center gap-3">
-      <div role="group" aria-label="Tryb pulpitu" className="flex rounded-xl border border-slate-200 p-1 text-xs">
-       <button type="button" aria-pressed={simpleMode} onClick={()=>switchMode(true)} className={"rounded-lg px-3 py-2 "+(simpleMode?"bg-blue-700 text-white":"text-slate-700")}>Uproszczony</button>
-       <button type="button" aria-pressed={!simpleMode} onClick={()=>switchMode(false)} className={"rounded-lg px-3 py-2 "+(!simpleMode?"bg-blue-700 text-white":"text-slate-700")}>Pełny</button>
+      <div role="group" aria-label="Tryb pulpitu" className="flex rounded-xl border border-slate-600 p-1 text-xs">
+       <button type="button" aria-pressed={simpleMode} onClick={()=>switchMode(true)} className={"rounded-lg px-3 py-2 "+(simpleMode?"bg-blue-700 text-white":"text-slate-200")}>Uproszczony</button>
+       <button type="button" aria-pressed={!simpleMode} onClick={()=>switchMode(false)} className={"rounded-lg px-3 py-2 "+(!simpleMode?"bg-blue-700 text-white":"text-slate-200")}>Pełny</button>
       </div>
       <UserMenu/>
      </div>
     </header>
     <div className="lg:hidden"><Navbar organizationId={["OWNER","ADMIN"].includes(selectedOrg?.role) ? selectedOrg.id : null}/></div>
     <section aria-labelledby="dashboard-assistant-heading"
-     className="relative isolate mt-3 grid min-w-0 gap-5 overflow-hidden rounded-3xl border border-slate-200 bg-white px-5 py-7 text-slate-950 shadow-sm sm:px-8 sm:py-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)]">
+     className="relative isolate mt-3 grid min-w-0 gap-5 overflow-hidden rounded-3xl border border-slate-600 bg-[#14223d] px-5 py-7 text-slate-50 shadow-sm sm:px-8 sm:py-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)]">
      <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-32 -z-10 h-80 w-80 rounded-full bg-sky-500/15 blur-3xl"/>
      <div className="min-w-0">
-      <p className="text-xs font-bold uppercase tracking-[.17em] text-blue-800">Dzień dobry · Pulpit PrzemAI</p>
-      <h1 id="dashboard-assistant-heading" className="mt-2 break-words text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">Co chcesz dziś załatwić?</h1>
-      <p className="mt-2 max-w-md text-sm leading-6 text-slate-700">Zacznij od pytania o sprawę, która jest dziś dla Ciebie ważna. Nie musisz wybierać agenta.</p>
+      <p className="text-xs font-bold uppercase tracking-[.17em] text-sky-200">Dzień dobry · Pulpit PrzemAI</p>
+      <h1 id="dashboard-assistant-heading" className="mt-2 break-words text-3xl font-bold tracking-tight text-slate-50 sm:text-4xl">Co chcesz dziś załatwić?</h1>
+      <p className="mt-2 max-w-md text-sm leading-6 text-slate-200">Zacznij od pytania o sprawę, która jest dziś dla Ciebie ważna. Nie musisz wybierać agenta.</p>
       <div className="mt-5 flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
        <Link href={selectedOrg?"/chat?firma="+encodeURIComponent(selectedOrg.id):primaryCompany?"/chat":"/chat?zakres=osobisty"} prefetch={false}
-        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700 sm:w-auto">
+        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-200 sm:w-auto">
         <MessageSquareText aria-hidden="true" size={18}/> {selectedOrg?"Zapytaj o "+(selectedOrg.displayName||selectedOrg.name):"Otwórz rozmowę"} <ArrowUpRight aria-hidden="true" size={16}/>
        </Link>
        <button type="button" onClick={()=>setRefresh(v=>v+1)} disabled={loading}
-        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-700 disabled:opacity-60 sm:w-auto">
+        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-500 bg-[#14223d] px-4 text-sm font-semibold text-slate-100 hover:bg-[#1e3252] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-200 disabled:opacity-60 sm:w-auto">
         <RefreshCw aria-hidden="true" size={16} className={loading?"motion-safe:animate-spin":""}/>{loading?"Ładowanie…":"Odśwież dane"}
        </button>
       </div>
@@ -240,43 +240,43 @@ export default function HomePage() {
      <div aria-hidden="true" className="pointer-events-none relative hidden items-center justify-center lg:flex">
       <span className="absolute h-40 w-40 rounded-full border border-sky-300/15"/>
       <span className="absolute h-32 w-32 rounded-full border border-sky-200/20 shadow-[0_0_30px_rgba(56,189,248,.12)]"/>
-      <span className="relative flex h-24 w-24 items-center justify-center rounded-full border border-sky-300/50 bg-gradient-to-br from-blue-50 to-sky-100 text-blue-800 shadow-[0_0_32px_rgba(56,189,248,.28)]"><Bot size={42} strokeWidth={1.5}/></span>
+      <span className="relative flex h-24 w-24 items-center justify-center rounded-full border border-sky-300/50 bg-gradient-to-br from-[#1d446a] to-[#152844] text-sky-200 shadow-[0_0_32px_rgba(56,189,248,.28)]"><Bot size={42} strokeWidth={1.5}/></span>
      </div>
     </section>
     <div className={"mt-4 grid min-w-0 gap-4 "+(!simpleMode?"xl:grid-cols-[minmax(0,1fr)_minmax(240px,280px)]":"")}>
     <div className="min-w-0">
-    <section aria-label="Wybór spółki" className="rounded-3xl border border-slate-200 bg-white p-4 text-slate-950 shadow-sm sm:p-5">
+    <section aria-label="Wybór spółki" className="rounded-3xl border border-slate-600 bg-[#14223d] p-4 text-slate-50 shadow-sm sm:p-5">
      <div className="flex flex-wrap items-center gap-2">
-      <span className="mr-1 text-sm font-bold text-blue-900">Spółka:</span>
-      <button type="button" aria-pressed={!primaryCompany} onClick={()=>selectPrimaryCompany("")} className={"min-h-11 rounded-xl px-3 text-xs font-semibold "+(!primaryCompany?"bg-violet-600 text-white":"bg-slate-100 text-slate-700")}>Konto osobiste</button>
-      {organizations.map(o=><div key={o.id} className={"flex items-center min-w-0 max-w-full rounded-xl border "+(o.id===primaryCompany?"border-blue-700 bg-blue-700 text-white":"border-slate-200 bg-slate-50")}><button type="button" aria-pressed={o.id===primaryCompany} onClick={()=>selectPrimaryCompany(o.id)} className="flex min-h-11 items-center gap-2 px-3 text-xs font-semibold"><Building2 size={16} className="shrink-0"/><span className="min-w-0 break-words">{o.displayName||o.name}</span></button><Link href={"/company/"+encodeURIComponent(o.id)} aria-label={"Otwórz panel "+(o.displayName||o.name)} className="flex min-h-11 items-center border-l border-current/15 px-2"><ArrowUpRight size={14}/></Link></div>)}
-      <Link href="/company/setup" className="ml-auto flex min-h-11 items-center gap-1 text-xs font-semibold text-blue-800"><Plus size={15}/> Spółki</Link>
+      <span className="mr-1 text-sm font-bold text-sky-100">Spółka:</span>
+      <button type="button" aria-pressed={!primaryCompany} onClick={()=>selectPrimaryCompany("")} className={"min-h-11 rounded-xl px-3 text-xs font-semibold "+(!primaryCompany?"bg-violet-600 text-white":"bg-[#1e3252] text-slate-200")}>Konto osobiste</button>
+      {organizations.map(o=><div key={o.id} className={"flex items-center min-w-0 max-w-full rounded-xl border "+(o.id===primaryCompany?"border-blue-700 bg-blue-700 text-white":"border-slate-600 bg-[#111e37]")}><button type="button" aria-pressed={o.id===primaryCompany} onClick={()=>selectPrimaryCompany(o.id)} className="flex min-h-11 items-center gap-2 px-3 text-xs font-semibold"><Building2 size={16} className="shrink-0"/><span className="min-w-0 break-words">{o.displayName||o.name}</span></button><Link href={"/company/"+encodeURIComponent(o.id)} aria-label={"Otwórz panel "+(o.displayName||o.name)} className="flex min-h-11 items-center border-l border-current/15 px-2"><ArrowUpRight size={14}/></Link></div>)}
+      <Link href="/company/setup" className="ml-auto flex min-h-11 items-center gap-1 text-xs font-semibold text-sky-200"><Plus size={15}/> Spółki</Link>
      </div>
-     {selectedOrg&&<nav aria-label="Działania wybranej spółki" className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-200 pt-4 sm:grid-cols-3">
-      <Link href={"/company/"+encodeURIComponent(selectedOrg.id)} prefetch={false} className="inline-flex min-h-11 items-center rounded-xl bg-blue-50 px-3 text-sm font-bold text-blue-900 hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-blue-700">Panel firmy</Link>
-      <Link href={investmentHref} prefetch={false} className="inline-flex min-h-11 items-center rounded-xl bg-slate-100 px-3 text-sm font-semibold text-slate-800 hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-blue-700">Inwestycje</Link>
-      <Link href={"/company/"+encodeURIComponent(selectedOrg.id)+"/finance"} prefetch={false} className="inline-flex min-h-11 items-center rounded-xl bg-slate-100 px-3 text-sm font-semibold text-slate-800 hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-blue-700">Finanse i KSeF</Link>
+     {selectedOrg&&<nav aria-label="Działania wybranej spółki" className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-600 pt-4 sm:grid-cols-3">
+      <Link href={"/company/"+encodeURIComponent(selectedOrg.id)} prefetch={false} className="inline-flex min-h-11 items-center rounded-xl bg-[#1b365a] px-3 text-sm font-bold text-sky-100 hover:bg-[#24466e] focus-visible:outline-2 focus-visible:outline-sky-200">Panel firmy</Link>
+      <Link href={investmentHref} prefetch={false} className="inline-flex min-h-11 items-center rounded-xl bg-[#1e3252] px-3 text-sm font-semibold text-slate-100 hover:bg-[#294266] focus-visible:outline-2 focus-visible:outline-sky-200">Inwestycje</Link>
+      <Link href={"/company/"+encodeURIComponent(selectedOrg.id)+"/finance"} prefetch={false} className="inline-flex min-h-11 items-center rounded-xl bg-[#1e3252] px-3 text-sm font-semibold text-slate-100 hover:bg-[#294266] focus-visible:outline-2 focus-visible:outline-sky-200">Finanse i KSeF</Link>
      </nav>}
-     <p className="mt-2 text-[11px] text-slate-600">Dostępne spółki · bez niezweryfikowanej konsolidacji. Widok nie sumuje danych osobistych ani nie ujawnia danych innych kont.</p>
-     {!loading&&organizations.length===0&&<p className="mt-2 text-xs text-amber-900">Nie znaleziono spółek przypisanych do konta.</p>}
-     {primaryCompany&&organizations.some(o=>o.id===primaryCompany)&&<details className="mt-3 rounded-xl border border-violet-400/20 bg-slate-50 p-3"><summary className="cursor-pointer text-sm font-semibold text-blue-900">Szczegóły synchronizacji KSeF</summary>
+     <p className="mt-2 text-[11px] text-slate-300">Dostępne spółki · bez niezweryfikowanej konsolidacji. Widok nie sumuje danych osobistych ani nie ujawnia danych innych kont.</p>
+     {!loading&&organizations.length===0&&<p className="mt-2 text-xs text-amber-100">Nie znaleziono spółek przypisanych do konta.</p>}
+     {primaryCompany&&organizations.some(o=>o.id===primaryCompany)&&<details className="mt-3 rounded-xl border border-violet-400/20 bg-[#111e37] p-3"><summary className="cursor-pointer text-sm font-semibold text-sky-100">Szczegóły synchronizacji KSeF</summary>
       <div className="flex flex-wrap items-center justify-between gap-2">
        <h3 className="text-sm font-bold">KSeF — {organizations.find(o=>o.id===primaryCompany)?.displayName||organizations.find(o=>o.id===primaryCompany)?.name}</h3>
-       <Link href={"/company/"+encodeURIComponent(primaryCompany)+"/finance"} className="text-xs text-blue-800">Szczegóły finansów →</Link>
+       <Link href={"/company/"+encodeURIComponent(primaryCompany)+"/finance"} className="text-xs text-sky-200">Szczegóły finansów →</Link>
       </div>
-      {companyFinanceError?<p role="status" className="mt-3 text-sm text-amber-900">{companyFinanceError} Sprawdź połączenie KSeF i uprawnienia finansowe.</p>:
-       !companyFinance?<p className="mt-3 text-sm text-slate-600">Pobieranie danych finansowych…</p>:
+      {companyFinanceError?<p role="status" className="mt-3 text-sm text-amber-100">{companyFinanceError} Sprawdź połączenie KSeF i uprawnienia finansowe.</p>:
+       !companyFinance?<p className="mt-3 text-sm text-slate-300">Pobieranie danych finansowych…</p>:
        <div className="mt-3 grid gap-3 sm:grid-cols-3">
         {[
          {label:"Sprzedaż KSeF (PLN, brutto)",direction:"OUTGOING"},
          {label:"Zakupy KSeF (PLN, brutto)",direction:"INCOMING"}
-        ].map(item=><div key={item.direction} className="rounded-lg bg-white p-3">
-         <p className="text-xs text-slate-600">{item.label}</p>
+        ].map(item=><div key={item.direction} className="rounded-lg bg-[#14223d] p-3">
+         <p className="text-xs text-slate-300">{item.label}</p>
          <p className="mt-1 text-xl font-bold">{(companyFinance.amounts?.find(a=>a.currency==="PLN"&&a.direction===item.direction)?.gross==null?"—":money(companyFinance.amounts.find(a=>a.currency==="PLN"&&a.direction===item.direction).gross))}</p>
         </div>)}
-        <div className="rounded-lg bg-white p-3"><p className="text-xs text-slate-600">Faktury KSeF</p><p className="mt-1 text-xl font-bold">{companyFinance.count??"—"}</p></div>
+        <div className="rounded-lg bg-[#14223d] p-3"><p className="text-xs text-slate-300">Faktury KSeF</p><p className="mt-1 text-xl font-bold">{companyFinance.count??"—"}</p></div>
        </div>}
-      <p className="mt-3 text-xs text-slate-600">Suma zaimportowanych faktur, nie przychód kasowy. Ostatnia aktywność agenta: {companyFinance?.sync?.lastRunAt?new Date(companyFinance.sync.lastRunAt).toLocaleString("pl-PL"):"brak danych"}.</p>
+      <p className="mt-3 text-xs text-slate-300">Suma zaimportowanych faktur, nie przychód kasowy. Ostatnia aktywność agenta: {companyFinance?.sync?.lastRunAt?new Date(companyFinance.sync.lastRunAt).toLocaleString("pl-PL"):"brak danych"}.</p>
      </details>}
     </section>
     <CompanyBankSnapshot key={selectedOrg?.id||"unselected"} company={selectedOrg||null} refreshKey={refresh}/>
