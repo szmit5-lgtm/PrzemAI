@@ -1,0 +1,98 @@
+name: Disposable PrzemAI company panel browser smoke
+on:
+  push:
+    branches: [diagnostic/company-panel-browser-20261219]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6bc3706f565c562c77f156cb587cdc2b4d852d62
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = 6bc3706f565c562c77f156cb587cdc2b4d852d62
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+        working-directory: frontend
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/company-browser" --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/company-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run synthetic browser acceptance
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/company-fixture.cjs" <<'JS'
+          const http = require("node:http");
+          const company = (id, name, role) => ({id, name, slug:id, role});
+          const a = company("fixture-a", "Synthetic Company A", "OWNER");
+          const b = company("fixture-b", "Synthetic Company B", "MEMBER");
+          const m = company("fixture-m", "Synthetic Member", "MEMBER");
+          const tasks = [
+            {id:"1", title:"Synthetic open one", status:"TODO", priority:"MEDIUM"},
+            {id:"2", title:"Synthetic open two", status:"IN_PROGRESS", priority:"MEDIUM"},
+            {id:"3", title:"Synthetic finished", status:"DONE", priority:"MEDIUM"},
+          ];
+          http.createServer((req,res)=>{
+            const p = new URL(req.url,"http://127.0.0.1").pathname;
+            const json = (data,status=200) => { res.writeHead(status,{"Content-Type":"application/json"}); res.end(JSON.stringify(data)); };
+            if (req.method !== "GET") return json({error:"Fixture read only"},405);
+            if(p==="/api/auth/me") return json({success:true,user:{id:"synthetic-user",email:"fixture@example.invalid"}});
+            if(p==="/api/organizations") return json({success:true,data:[a,b,m]});
+            if(p==="/api/organizations/fixture-a/workspace") return json({success:true,data:{company:a,tasks}});
+            if(p==="/api/organizations/fixture-m/workspace") return json({success:true,data:{company:m,tasks:[]}});
+            if(p==="/api/organizations/fixture-b/workspace") return setTimeout(()=>json({error:"Synthetic access denied"},403),1500);
+            if(p==="/api/organizations/fixture-wrong/workspace") return json({success:true,data:{company:a,tasks}});
+            return json({success:true,data:[]});
+          }).listen(3281,"127.0.0.1");
+          JS
+          node "$RUNNER_TEMP/company-fixture.cjs" & fixture=$!
+          trap 'kill "$fixture" "$web" 2>/dev/null || true' EXIT
+          API_PROXY_TARGET=http://127.0.0.1:3281 NEXT_TELEMETRY_DISABLED=1 npm run dev -- --webpack --hostname 127.0.0.1 --port 3282 > "$RUNNER_TEMP/company-next.log" 2>&1 & web=$!
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3282/api/auth/me
+          cat > "$RUNNER_TEMP/company-browser/check.cjs" <<'JS'
+          const assert = require("node:assert/strict");
+          const { chromium } = require("playwright");
+          (async()=>{
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+              const base = "http://127.0.0.1:3282";
+              await page.route("**/*",route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+              await page.goto(base+"/company/fixture-a");
+              const panel = page.getByRole("navigation",{name:"Szybkie działania firmy"});
+              await panel.getByRole("heading",{name:/Synthetic Company A/}).waitFor();
+              assert.equal(await panel.getByRole("link",{name:/WhatsApp/}).count(),1);
+              assert.equal(await panel.getByRole("link",{name:"Inwestycje",exact:true}).getAttribute("href"),"/company/fixture-a/investments");
+              assert.equal(await panel.getByRole("link",{name:/Finanse i KSeF/}).getAttribute("href"),"/company/fixture-a/finance");
+              assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth));
+              await page.getByText("Synthetic finished",{exact:true}).waitFor();
+              await panel.getByRole("button",{name:"Otwarte zadania (2)",exact:true}).click();
+              await page.getByRole("button",{name:"Otwarte",exact:true,pressed:true}).waitFor();
+              assert.equal(await page.getByText("Synthetic finished",{exact:true}).count(),0);
+              for(const title of ["Synthetic open one","Synthetic open two"]) await page.getByText(title,{exact:true}).waitFor();
+              await panel.getByRole("link",{name:/WhatsApp/}).click();
+              assert.ok(page.url().endsWith("#company-today-whatsapp"));
+              console.log("owner: mobile panel, exact two open rows, scoped links and WhatsApp jump PASS");
+              await page.getByRole("link",{name:"Wszystkie firmy"}).first().click();
+              await page.locator('a[href="/company/fixture-b"]').click();
+              await page.waitForURL("**/company/fixture-b");
+              assert.equal(await page.getByText("Synthetic open one",{exact:true}).count(),0);
+              await page.getByRole("alert").filter({hasText:"Synthetic access denied"}).waitFor();
+              assert.equal(await panel.count(),0);
+              await page.goto(base+"/company/fixture-wrong");
+              await page.getByRole("alert").filter({hasText:"Brak danych wybranej firmy"}).waitFor();
+              assert.equal(await panel.count(),0);
+              assert.equal(await page.getByText("Synthetic open one",{exact:true}).count(),0);
+              await page.goto(base+"/company/fixture-m");
+              await panel.getByRole("heading",{name:/Synthetic Member/}).waitFor();
+              assert.equal(await panel.getByRole("link",{name:/WhatsApp/}).count(),0);
+              console.log("delayed/denied scope, mismatched payload, and member role PASS");
+            } finally { await browser.close(); }
+          })().catch(error=>{console.error(error);process.exitCode=1;});
+          JS
+          node "$RUNNER_TEMP/company-browser/check.cjs" || { tail -100 "$RUNNER_TEMP/company-next.log"; exit 1; }
