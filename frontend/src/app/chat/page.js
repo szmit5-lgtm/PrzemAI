@@ -34,10 +34,12 @@ export default function ChatPage(){
  return <Suspense fallback={<p role="status">Otwieram rozmowę…</p>}><ChatEntry/></Suspense>;
 }
 function ChatEntry(){
- const requestedCompany=useSearchParams().get("firma");
- return <ChatWorkspace key={requestedCompany===null?"default":"company:"+requestedCompany} requestedCompany={requestedCompany}/>;
+ const params=useSearchParams();
+ const requestedCompany=params.get("firma");
+ const personalEntry=requestedCompany===null&&params.get("zakres")==="osobisty";
+ return <ChatWorkspace key={requestedCompany===null?(personalEntry?"personal":"default"):"company:"+requestedCompany} requestedCompany={requestedCompany} personalEntry={personalEntry}/>;
 }
-function ChatWorkspace({requestedCompany}){
+function ChatWorkspace({requestedCompany,personalEntry}){
  const [conversations,setConversations]=useState([]);
  const [activeConversationId,setActiveConversationId]=useState(null);
  const [messages,setMessages]=useState([welcomeMessage]);
@@ -99,11 +101,11 @@ function ChatWorkspace({requestedCompany}){
          localStorage.getItem("przemai-primary-organization"),
          localStorage.getItem("przemai-active-organization")
        ].find(id=>companies.some(org=>org.id===id));
-       if(!explicitCompany&&remembered)setOrganizationId(current=>current||remembered);
+       if(!explicitCompany&&!personalEntry&&remembered)setOrganizationId(current=>current||remembered);
      }
    }).catch(()=>{}).finally(()=>{if(active)setCompaniesReady(true);});
    return ()=>{active=false;};
- },[explicitCompany]);
+ },[explicitCompany,personalEntry]);
  useEffect(()=>{
    // Even where Web Speech API is absent, MediaRecorder can capture short turns
    // for transcription by PrzemAI's existing backend.
