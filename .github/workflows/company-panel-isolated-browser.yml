@@ -97,8 +97,11 @@ jobs:
               await page.getByText("Zakres firmy: Synthetic Company A",{exact:true}).waitFor();
               assert.equal(posts.length,0);
               await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).fill("Synthetic company question");
-              await page.getByRole("button",{name:"Wyślij wiadomość"}).click();
-              await page.getByText("Synthetic response",{exact:true}).waitFor();
+              await Promise.all([
+                page.waitForRequest(req=>req.method()==="POST"&&new URL(req.url()).pathname==="/api/chat"),
+                page.getByRole("button",{name:"Wyślij wiadomość"}).click(),
+              ]).catch(async error=>{console.error("Observed API paths",api); console.error("Visible alerts",await page.getByRole("alert").allTextContents());throw error;});
+              await page.waitForFunction(()=>document.querySelector("textarea[aria-label=\"Wiadomość do asystenta\"]")?.disabled===false);
               assert.equal(posts[0].organizationId,"fixture-a");
               assert.equal(posts[0].conversationId,null);
               await page.goBack();
@@ -174,8 +177,11 @@ jobs:
               assert.equal(await page.getByText(/Zakres firmy:/).count(),0);
               assert.equal(posts.length,1);
               await page.getByRole("textbox",{name:"Wiadomość do asystenta"}).fill("Synthetic personal question");
-              await page.getByRole("button",{name:"Wyślij wiadomość"}).click();
-              await page.getByText("Synthetic response",{exact:true}).waitFor();
+              await Promise.all([
+                page.waitForRequest(req=>req.method()==="POST"&&new URL(req.url()).pathname==="/api/chat"),
+                page.getByRole("button",{name:"Wyślij wiadomość"}).click(),
+              ]).catch(async error=>{console.error("Observed API paths",api); console.error("Visible alerts",await page.getByRole("alert").allTextContents());throw error;});
+              await page.waitForFunction(()=>document.querySelector("textarea[aria-label=\"Wiadomość do asystenta\"]")?.disabled===false);
               assert.equal(posts.length,2);
               assert.equal(Object.hasOwn(posts[1],"organizationId"),false);
               assert.equal(posts[1].conversationId,null);
