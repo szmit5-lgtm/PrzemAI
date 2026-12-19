@@ -15,7 +15,7 @@ import {
   parseChatSendResponse,parseChatArchiveResponse
 } from "@/lib/chatDashboardPayload";
 import {
-  sendChatMessage,getConversations,getConversation,deleteConversation,transcribeVoice,getOrganizations,
+  sendChatMessage,getConversations,getConversation,deleteConversation,transcribeVoice,getOrganizations,getOrganizationWorkspace,
   sendChatAttachment,downloadChatReport,sendChatReportToTelegram,getInvestmentPanel
 } from "@/lib/api";
 import {pollChatProgress} from "@/lib/pollChatProgress.mjs";
@@ -35,8 +35,8 @@ export default function ChatPage(){
 }
 function ChatEntry(){
  const params=useSearchParams();
- const requestedCompany=params.get("firma");
- const personalEntry=requestedCompany===null&&params.get("zakres")==="osobisty";
+ const personalEntry=params.get("zakres")==="osobisty";
+ const requestedCompany=personalEntry?null:params.get("firma");
  return <ChatWorkspace key={requestedCompany===null?(personalEntry?"personal":"default"):"company:"+requestedCompany} requestedCompany={requestedCompany} personalEntry={personalEntry}/>;
 }
 function ChatWorkspace({requestedCompany,personalEntry}){
@@ -51,9 +51,11 @@ function ChatWorkspace({requestedCompany,personalEntry}){
  const [organizationId,setOrganizationId]=useState("");
  const [companiesReady,setCompaniesReady]=useState(false);
  const explicitCompany=requestedCompany!==null;
- const activeCompany=explicitCompany?organizations.find(org=>org.id===requestedCompany):null;
+ const pinnedEntry=explicitCompany||personalEntry;
+ const [verifiedCompany,setVerifiedCompany]=useState(null);
+ const activeCompany=explicitCompany&&verifiedCompany===requestedCompany?organizations.find(org=>org.id===requestedCompany):null;
  const scopeBlocked=explicitCompany&&!activeCompany;
- const selectedScope=explicitCompany?(activeCompany?.id||""):(organizations.some(org=>org.id===organizationId)?organizationId:"");
+ const selectedScope=explicitCompany?(activeCompany?.id||""):(!personalEntry&&organizations.some(org=>org.id===organizationId)?organizationId:"");
  const [loading,setLoading]=useState(false);
  const [loadingConversations,setLoadingConversations]=useState(true);
  const [loadingConversation,setLoadingConversation]=useState(false);
@@ -93,10 +95,17 @@ function ChatWorkspace({requestedCompany,personalEntry}){
 
  useEffect(()=>{
    let active=true;
-   getOrganizations().then(result=>{
+   if(personalEntry){setCompaniesReady(true);return;}
+   getOrganizations().then(async result=>{
      if(active&&Array.isArray(result?.data)){
        const companies=result.data.filter(org=>org.status==="ACTIVE");
        setOrganizations(companies);
+       if(explicitCompany){
+         if(!requestedCompany||!companies.some(org=>org.id===requestedCompany))return;
+         const workspace=await getOrganizationWorkspace(requestedCompany);
+         if(active&&workspace?.success===true&&workspace.data?.company?.id===requestedCompany)setVerifiedCompany(requestedCompany);
+         return;
+       }
        const remembered=[
          localStorage.getItem("przemai-primary-organization"),
          localStorage.getItem("przemai-active-organization")
@@ -105,7 +114,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
      }
    }).catch(()=>{}).finally(()=>{if(active)setCompaniesReady(true);});
    return ()=>{active=false;};
- },[explicitCompany,personalEntry]);
+ },[explicitCompany,personalEntry,requestedCompany]);
  useEffect(()=>{
    // Even where Web Speech API is absent, MediaRecorder can capture short turns
    // for transcription by PrzemAI's existing backend.
@@ -127,7 +136,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
  useEffect(()=>{
    const params=new URLSearchParams(window.location.search);
    const organizationId=params.get("organizationId"),investmentId=params.get("investmentId");
-   if(explicitCompany||!organizationId||!investmentId)return;
+   if(pinnedEntry||!organizationId||!investmentId)return;
    const controller=new AbortController();
    getInvestmentPanel(organizationId,investmentId,controller.signal).then(({data})=>{
      if(controller.signal.aborted)return;
@@ -141,7 +150,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
  },[]);
  useEffect(()=>{
    loadConversations();
- },[]);
+ },[pinnedEntry]);
  useEffect(()=>{
    messagesEndRef.current?.scrollIntoView({behavior:"smooth",block:"end"});
  },[messages,loading,loadingConversation]);
@@ -260,6 +269,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
    if(!next)window.speechSynthesis?.cancel();
  }
  async function loadConversations(){
+   if(pinnedEntry){setLoadingConversations(false);return;}
    try{
      const result=parseChatListResponse(await getConversations());
      setConversations(result);
@@ -285,7 +295,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
    setSidebarOpen(false);
  }
  async function openConversation(id){
-   if(scopeBlocked||loadingRef.current||loadingConversation||id===activeConversationId)return;
+   if(pinnedEntry||scopeBlocked||loadingRef.current||loadingConversation||id===activeConversationId)return;
    cancelListening();
    window.speechSynthesis?.cancel();
    setLoadingConversation(true);
@@ -293,7 +303,6 @@ function ChatWorkspace({requestedCompany,personalEntry}){
    try{
      const result=parseChatDetailResponse(await getConversation(id),id);
      const lastScope=result.messages.findLast(item=>item.role==="user")?.metadata?.organizationId;
-     if(explicitCompany&&lastScope!==selectedScope){setError("Ta rozmowa nie należy do wybranej firmy.");return;}
      setActiveConversationId(result.id);
      setAttachment(null);
      setReportStatus("");
@@ -483,6 +492,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
      </div>
      <div className="max-h-[38vh] min-h-0 flex-1 space-y-1 overflow-y-auto p-3 lg:max-h-[calc(100dvh-300px)] lg:min-h-[400px]">
       {loadingConversations&&<p className="flex items-center gap-2 p-3 text-xs text-slate-400"><LoaderCircle size={16} className="animate-spin"/> Ładowanie rozmów…</p>}
+      {pinnedEntry&&<p className="p-3 text-xs leading-5 text-slate-400">Historia nie jest wczytywana w tym widoku. W zwykłym widoku rozmów nadal jest dostępna.</p>}
       {!loadingConversations&&conversationsError&&<p role="alert" className="p-3 text-xs text-rose-300">Lista rozmów jest obecnie niedostępna.</p>}
       {!loadingConversations&&!conversationsError&&conversations.length===0&&<p className="p-3 text-sm text-slate-400">Brak zapisanych rozmów. Zacznij od nowej wiadomości.</p>}
       {conversations.map(c=><div key={c.id} className={"group flex min-w-0 items-center rounded-xl border "+(c.id===activeConversationId?"border-violet-400/30 bg-violet-500/15":"border-transparent hover:border-white/10 hover:bg-white/[.045]")}>
@@ -517,9 +527,10 @@ function ChatWorkspace({requestedCompany,personalEntry}){
       </div>
       {explicitCompany&&<div className="min-w-0 max-w-full rounded-xl border border-sky-300/30 bg-sky-400/10 px-3 py-2 text-xs text-sky-100">
        <p role={scopeBlocked&&companiesReady?"alert":"status"} className="break-words font-semibold">{activeCompany?"Zakres firmy: "+(activeCompany.displayName||activeCompany.name):companiesReady?"Nie potwierdzono dostępu do wybranej firmy. Wysyłanie jest wyłączone.":"Sprawdzam dostęp do wybranej firmy…"}</p>
-       <Link href="/chat" className="mt-1 inline-block underline">Przejdź do rozmowy bez wskazanej firmy</Link>
+       <Link href="/chat" className="mt-1 inline-block underline">Otwórz zwykły widok rozmów</Link>
       </div>}
-      {!explicitCompany&&organizations.length>0&&<label className="flex items-center gap-2 text-xs text-slate-300">
+      {personalEntry&&<div className="min-w-0 max-w-full rounded-xl border border-sky-300/30 bg-sky-400/10 px-3 py-2 text-xs text-sky-100"><p role="status" className="font-semibold">Zakres osobisty</p><Link href="/chat" className="mt-1 inline-block underline">Otwórz zwykły widok rozmów</Link></div>}
+      {!pinnedEntry&&organizations.length>0&&<label className="flex items-center gap-2 text-xs text-slate-300">
        Zakres
        <select value={selectedScope} onChange={event=>setOrganizationId(event.target.value)}
         disabled={busy||listening} className="max-w-48 rounded-xl border border-white/15 bg-[#18243f] px-2 py-2 text-slate-100">
