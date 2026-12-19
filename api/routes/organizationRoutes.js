@@ -19,6 +19,7 @@ const {OrganizationBankKsefMatchService}=require("../services/OrganizationBankKs
 const bankKsefMatches=new OrganizationBankKsefMatchService();
 
 const router = express.Router();
+router.use("/:id/investments/:investmentId/room", verifyToken, require("./projectRoomRoutes"));
 // Private company documents (always check active membership before upload).
 const organizationDocumentRoutes = require("./organizationDocumentRoutes");
 router.use("/:id/documents", verifyToken, organizationDocumentRoutes);

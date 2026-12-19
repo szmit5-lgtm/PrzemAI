@@ -401,6 +401,7 @@ model OrganizationInvestment {
 
   documents OrganizationDocument[]
   tasks Task[]
+  roomPosts RoomPost[]
 
   @@unique([organizationId, name])
   @@index([organizationId, status])
@@ -613,4 +614,22 @@ model WhatsAppOutbound {
   status String @default("CLAIMED")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// Shared investment history, deliberately separate from personal ChatConversation.
+/// Pins are references only. Every viewer must re-authorize the source on read.
+model RoomPost {
+  id           String @id @default(cuid())
+  investmentId String
+  investment   OrganizationInvestment @relation(fields: [investmentId], references: [id], onDelete: Restrict)
+  authorId     String
+  channel      String
+  text         String
+  externalId   String? @unique
+  pinKind      String?
+  pinId        String?
+  answer       Json?
+  createdAt    DateTime @default(now())
+
+  @@index([investmentId, createdAt, id])
 }
