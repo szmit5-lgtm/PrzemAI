@@ -1,6 +1,7 @@
 "use strict";
 const crypto = require("node:crypto");
 const prisma = require("../../lib/prisma");
+const { isRoomCommand, receiveTelegram } = require("./RoomBridge");
 const { handleChat } = require("./TelegramChatService");
 const { getAgentDefinition } = require("../../lib/agentCatalog");
 
@@ -35,6 +36,10 @@ async function handleCommand({ update, db = prisma, now = new Date(),
     return null;
   const telegramUserId = String(msg.from.id), text = typeof msg.text === "string" ? msg.text.trim() : typeof msg.caption === "string" ? msg.caption.trim() : "";
   if (!text && !msg.voice && !msg.document && !msg.photo?.length) return null;
+  if (isRoomCommand(text)) {
+    await receiveTelegram({ db, msg, text, telegramUserId, findBinding, now });
+    return null;
+  }
   if (text.startsWith("/start ")) {
     const match = /^\/start\s+([0-9a-f]{8}-[0-9a-f-]{27,})$/.exec(text);
     if (!match) return {chatId:msg.chat.id, text:"Nieprawidlowy kod laczenia."};

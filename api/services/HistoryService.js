@@ -1,5 +1,10 @@
 const prisma = require("../../lib/prisma");
 
+// Authentication records and pairing codes are never personal analyses.
+const visible = { notIn: [
+    "ROOM_TELEGRAM_LINK", "ROOM_TELEGRAM_CODE", "TELEGRAM_LINK", "WHATSAPP_LINK_CODE", "WHATSAPP_BINDING"
+] };
+
 class HistoryService {
 
     async create(data) {
@@ -30,7 +35,8 @@ class HistoryService {
 
             where: {
 
-                userId
+                userId,
+                type: visible
 
             },
 
@@ -61,7 +67,8 @@ class HistoryService {
             where: {
 
                 id,
-                userId
+                userId,
+                type: visible
 
             }
 
@@ -76,7 +83,8 @@ class HistoryService {
             where: {
 
                 id,
-                userId
+                userId,
+                type: visible
 
             }
 

@@ -11,6 +11,7 @@ function createHarness(env = { WHATSAPP_APP_SECRET: "test-only-secret",
   WHATSAPP_ORGANIZATION_ID: "dekonica-id", WHATSAPP_PHONE_NUMBER_ID: "meta-phone-id" }) {
   const posts = new Map();
   const records = new Map();
+  const room = [];
   const prisma = {
     whatsAppOutbound: { updateMany: async () => ({ count: 0 }) },
     organization: { findFirst: async ({ where }) => where.id === "dekonica-id" && where.status === "ACTIVE" ? { id: where.id } : null },
@@ -28,6 +29,10 @@ function createHarness(env = { WHATSAPP_APP_SECRET: "test-only-secret",
     "../../lib/prisma": prisma,
     "../middleware/verifyToken": (_req, _res, next) => next(),
     "../services/OrganizationService": {},
+    "../services/RoomBridge": {
+      isRoomCommand: require("../api/services/RoomBridge").isRoomCommand,
+      receiveWhatsApp: async (_db, data, text, timestamp) => room.push({ data, text, timestamp })
+    },
     "../services/WhatsAppChatService": { PAIRING: /^Pairing /, linkedUserId: async () => null },
     "../services/WhatsAppOutboundService": require("../api/services/WhatsAppOutboundService"),
     "../services/WhatsAppRoutineReply": require("../api/services/WhatsAppRoutineReply"),
@@ -58,7 +63,7 @@ function createHarness(env = { WHATSAPP_APP_SECRET: "test-only-secret",
     entry: [{ changes: [{ field: "messages", value: {
       metadata: { phone_number_id: "meta-phone-id" }, ...value
     } }] }] });
-  return { send, records, message, payload };
+  return { send, records, message, payload, room };
 }
 
 test("signed WhatsApp messages with Meta base64-like IDs are stored once after retries", async () => {
@@ -90,4 +95,28 @@ test("webhook fails closed without an explicit organization/number binding", asy
   const h = createHarness({ WHATSAPP_APP_SECRET: "test-only-secret" });
   assert.equal(await h.send(h.payload({ messages: [h.message()] })), 503);
   assert.equal(h.records.size, 0);
+});
+
+test("signed direct project posts are routed once, with no draft or readable company inbox copy", async () => {
+  const h = createHarness();
+  const body = "/projekt m1 ?Podsumuj";
+  const send = (id, changes, options) => h.send(h.payload({ messages: [
+    { ...h.message(id), text: { body }, ...changes }
+  ] }), options);
+  assert.equal(await send("wamid.1", {}, { signed: false }), 403);
+  assert.equal(await send("wamid.2", { context: { forwarded: true } }), 200);
+  assert.equal(await send("wamid.3", { group_id: "group" }), 200);
+  assert.equal(h.room.length, 0);
+  assert.equal(await send("wamid.1"), 200);
+  assert.equal(await send("wamid.1"), 200);
+  assert.equal(h.room.length, 1);
+  assert.equal(h.room[0].text, body);
+  assert.equal(h.room[0].timestamp, 1795958400);
+  assert.equal(h.room[0].data.organizationId, "dekonica-id");
+  assert.equal(h.records.size, 3);
+  for (const data of h.records.values()) {
+    assert.equal(data.messageType, "project");
+    assert.equal(data.text, null);
+    assert.equal(data.metadata, undefined);
+  }
 });

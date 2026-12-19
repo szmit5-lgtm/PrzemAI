@@ -4,6 +4,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 
+const visible = { notIn: [
+  "ROOM_TELEGRAM_LINK", "ROOM_TELEGRAM_CODE", "TELEGRAM_LINK", "WHATSAPP_LINK_CODE", "WHATSAPP_BINDING"
+] };
 const calls = [];
 let historyRecord = null;
 
@@ -53,7 +56,7 @@ test("history listing is restricted to the signed-in user and omits report bodie
 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, "findMany");
-  assert.deepEqual(calls[0].args.where, { userId: "owner-a" });
+  assert.deepEqual(calls[0].args.where, { userId: "owner-a", type: visible });
   assert.equal(calls[0].args.select.report, undefined);
   assert.equal(calls[0].args.orderBy.createdAt, "desc");
 });
@@ -64,7 +67,7 @@ test("history detail lookup requires both record ID and authenticated owner", as
 
   assert.deepEqual(calls, [{
     method: "findFirst",
-    args: { where: { id: "report-a", userId: "owner-a" } }
+    args: { where: { id: "report-a", userId: "owner-a", type: visible } }
   }]);
 });
 
@@ -77,13 +80,13 @@ test("history deletion rejects missing or unowned records without a delete write
 
   assert.deepEqual(calls, [{
     method: "findFirst",
-    args: { where: { id: "report-b", userId: "owner-b" } }
+    args: { where: { id: "report-b", userId: "owner-b", type: visible } }
   }]);
 });
 
 test("history deletion checks ownership before deleting an existing record", async () => {
   reset();
-  historyRecord = { id: "report-c", userId: "owner-c" };
+  historyRecord = { id: "report-c", userId: "owner-c", type: "document" };
 
   const result = await HistoryService.remove("report-c", "owner-c");
 
@@ -91,7 +94,7 @@ test("history deletion checks ownership before deleting an existing record", asy
   assert.deepEqual(calls, [
     {
       method: "findFirst",
-      args: { where: { id: "report-c", userId: "owner-c" } }
+      args: { where: { id: "report-c", userId: "owner-c", type: visible } }
     },
     {
       method: "delete",
