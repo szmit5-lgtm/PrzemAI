@@ -1,5 +1,17 @@
 # General Agent P1
 
+### Pilotaż Dekoniki, 19 grudnia 2026 UTC
+
+Pilot korzysta z mechanizmu rezerwacji z PR #118 (`58be5df`) i danych syntetycznych z PR #128 (`b8b7901`). Aktualny pułap próbny wynosi 200 zł brutto miesięcznie i 250 wywołań dziennie UTC łącznie dla API i workera. Rezerwacja tekstu i dźwięku korzysta z tych samych dwóch liczników PostgreSQL w jednej transakcji. Limit zerowy zwraca `AI_ADMIN_DISABLED` z komunikatem „Czat jest wyłączony”.
+
+W tej wersji aplikacja blokuje zewnętrzne żądania do OpenAI także z poprawnym kluczem i wyceną. Testy SDK używają lokalnej atrapy na `127.0.0.1` i klucza syntetycznego. Symulator rozmowy inwestycji działa bez SDK. W lokalnym zestawie 46 testów sprawdzono m.in. oba limity, odmowę wysyłki, odpowiedź WWW, transkrypcję i obsługę błędów w Telegramie.
+
+Na osobnym PostgreSQL z migracjami budżetu dwa klienty Prisma równocześnie rezerwowały tekst i dźwięk. Dla każdego z limitów zostawiono miejsce na dwa żądania. W obu próbach przeszły 2 z 20 rezerwacji. Liczniki UTC osiągnęły odpowiednio 250 i 200 000 000 mikro-PLN. Odrzucenie miesięcznej rezerwacji wycofało także dzienną.
+
+Przed odrębnym wydaniem z płatnym dostawcą potwierdź wyłączny klucz i projekt, bieżące stawki brutto z podatkiem i kursem, wspólną bazę oraz działające wycofanie wersji. Uruchom odczytowy `node scripts/check-ai-release-budget.js --production <SHA>` w API i workerze, a oba raporty porównaj przez `--compare api.json worker.json`. Kontrola konfiguracji wymaga 250 i 200. Wynik lokalny nie potwierdza ustawień produkcji. Przy powrocie do wcześniejszej wersji utrzymaj oba limity na zerze przed udostępnieniem ruchu.
+
+### Funkcje agenta
+
 - Czat automatycznie wybiera dostępnych specjalistów od finansów, dokumentów i inwestycji. „Przygotuj raport sytuacji spółki” zleca wszystkie dostępne analizy, a „Przygotuj raport z wyników” pobiera raport z ostatniego planu bez dodatkowego wywołania modelu. Specjaliści najpierw używają dostępnych faktur KSeF, wyciągów, dokumentów i przypisanych inwestycji. Braki opisują bez prośby o ponowne przesłanie plików. Ogólne pytania korzystają z kontekstu rozmowy. Kontekst firmowy jest ograniczony do wybranej spółki, a pamięć długoterminowa działa w zakresie osobistym według ustawień użytkownika. Polecenie „Zapamiętaj, że…” zapisuje bezpośrednio w pamięci osobistej bez wywoływania AI. Powtórzenie tej samej informacji nie tworzy duplikatu.
 - WWW odświeża stany planu po zwróceniu zlecenia. Polecenie „Status” pozwala wznowić oczekujące zlecenia po restarcie. Limity P0, dzienny limit żądań i miesięczny budżet PLN OpenAI obowiązują także podczas pracy w tle.
 - Do czatu można załączyć PDF, DOCX, XLSX, PNG lub JPEG do 4 MB. Arkusz jest odczytywany z pierwszej karty, a skan z pierwszych dwóch stron PDF. OCR wymaga lokalnych programów Tesseract i Poppler dla skanów PDF. Domyślny język OCR to angielski, a polski pakiet można wybrać przez `PRZEMAI_OCR_LANGUAGE=pol`. Załącznik udostępnia modelowi zredagowany wyciąg tekstowy, a oryginalny plik nie jest przechowywany.

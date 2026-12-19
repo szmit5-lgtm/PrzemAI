@@ -1,6 +1,6 @@
 "use strict";
 const OpenAI = require("openai");
-const { reserveBoundedAudio } = require("../../lib/openAIRequestPolicy");
+const { reserveBoundedAudio, requireSimulator } = require("../../lib/openAIRequestPolicy");
 const { toFile } = require("openai/uploads");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
@@ -37,6 +37,7 @@ class VoiceTranscriptionService {
     this.reserve = reserve;
   }
   async transcribe({ buffer, filename, contentType }) {
+    if (!this.createClient) requireSimulator();
     if (!process.env.OPENAI_API_KEY) {
       const error = new Error("Transkrypcja mowy nie jest skonfigurowana.");
       error.status = 503;
@@ -46,7 +47,11 @@ class VoiceTranscriptionService {
     const file = await toFile(source.buffer, source.filename, { type: source.contentType });
     if (!this.createClient) await this.reserve();
     const client = this.createClient ? this.createClient() : new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY, maxRetries: 0, timeout: 15000
+      apiKey: process.env.OPENAI_API_KEY, maxRetries: 0, timeout: 15000,
+      fetch: (url, init) => {
+        requireSimulator(url);
+        return fetch(url, { ...init, redirect: "error" });
+      }
     });
     const response = await client.audio.transcriptions.create({
       model: "gpt-4o-mini-transcribe",

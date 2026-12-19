@@ -1,7 +1,7 @@
 require("dotenv").config();
 
 const OpenAI = require("openai");
-const { openAIRequestPolicy } = require("../../lib/openAIRequestPolicy");
+const { openAIRequestPolicy, requireSimulator } = require("../../lib/openAIRequestPolicy");
 
 class AIEngine {
 
@@ -22,6 +22,7 @@ class AIEngine {
     }
 
     async ask(options) {
+        requireSimulator();
 
         if (typeof options === "string") {
 
