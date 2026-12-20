@@ -143,7 +143,7 @@ async function main() {
     await checkBudget(db, {
       OPENAI_API_KEY: "fixture",
       OPENAI_DAILY_REQUEST_LIMIT: "250",
-      OPENAI_MONTHLY_BUDGET_PLN: "500",
+      OPENAI_MONTHLY_BUDGET_PLN: "200",
       OPENAI_PRICE_BOUNDS_JSON: JSON.stringify({
         "gpt-5.5": { input: 1, output: 1, validUntil: new Date(Date.now() + 60000).toISOString() }
       })
