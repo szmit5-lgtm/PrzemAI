@@ -15,7 +15,7 @@ test("release budget verifies a three-part plan without calling OpenAI", async (
   };
   const usage = { daily: 0, monthly: 0n };
   const db = { $queryRaw: async () => [usage] };
-  await checkBudget(db, env);
+  assert.deepEqual(await checkBudget(db, env), { daily: 250, monthlyMicroPln: "200000000" });
   for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "249" }, { OPENAI_MONTHLY_BUDGET_PLN: "199.99" }]) {
     await assert.rejects(checkBudget(db, { ...env, ...change }), /AI_APPROVED_LIMIT_MISMATCH/);
   }

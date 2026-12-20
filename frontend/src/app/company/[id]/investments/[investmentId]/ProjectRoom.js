@@ -21,7 +21,7 @@ function Citation({ source }) {
   </a>;
 }
 
-function Summary({ answer, room, mail, loadingMail }) {
+function Summary({ answer, room, mail, loadingMail, questionId }) {
   const { finance } = room;
   const agreement = answer.agreement;
   const last = mail?.lastAgreement;
@@ -46,9 +46,15 @@ function Summary({ answer, room, mail, loadingMail }) {
     </div>
     <div>
       <h4 className="font-bold">Ostatnie ustalenia</h4>
-      {agreement ? <details><summary className="cursor-pointer text-sky-200">{channel[agreement.channel]} · {date(agreement.createdAt)} · pokaż wpis</summary>
-        <p id={"agreement-" + agreement.id}>{agreement.text}</p></details> : <p>Brak jednoznacznego ustalenia w ostatnich 50 wpisach.</p>}
-      <p className="mt-1 text-slate-300">E-mail · prywatny podgląd z ostatnich 14 dni</p>
+      {agreement ? <>
+        <p>{agreement.text}</p>
+        <a className={link} href={room.posts.some(p => p.id === agreement.id) ? "#post-" + agreement.id : "#source-" + questionId}>
+          {channel[agreement.channel]} · {date(agreement.createdAt)}
+        </a>
+        {!room.posts.some(p => p.id === agreement.id) && <blockquote id={"source-" + questionId}
+          className="hidden border-l-2 border-sky-300 pl-2 target:block">{agreement.text}</blockquote>}
+      </> : <p>Brak jednoznacznego ustalenia w ostatnich 50 wpisach.</p>}
+      <p className="mt-1 text-slate-300">E-mail · bieżący podgląd prywatny z ostatnich 14 dni</p>
       {last ? <p>Możliwe ustalenie „{last.text}” <a className={link} href={last.href}>E-mail · {date(last.date)}</a></p> :
         <p>{loadingMail ? "Sprawdzam dostęp…" : mail?.status || "Odczytaj pocztę, aby sprawdzić ustalenia."}</p>}
     </div>
@@ -99,7 +105,7 @@ export default function ProjectRoom({ organizationId, investmentId, revision, on
       setMail(data);
     } catch (error) {
       setMail({ status: error.message, items: [] });
-      if ([403, 404].includes(error.status)) setRoom(null);
+      if ([403, 404].includes(error.status)) { setRoom(null); setFailure(error.message); }
     } finally { setLoadingMail(false); }
   }
 
@@ -108,6 +114,16 @@ export default function ProjectRoom({ organizationId, investmentId, revision, on
     load(null, controller.signal);
     return () => controller.abort();
   }, [organizationId, investmentId, revision]);
+
+  useEffect(() => {
+    // Don't retain mail, codes or company data after signing out or changing
+    // account in a different tab.
+    function onSessionChange(event) {
+      if (event.key === "token" || event.key === null) window.location.reload();
+    }
+    window.addEventListener("storage", onSessionChange);
+    return () => window.removeEventListener("storage", onSessionChange);
+  }, []);
 
   useEffect(() => {
     if (!room || loadingMail) return;
@@ -119,11 +135,10 @@ export default function ProjectRoom({ organizationId, investmentId, revision, on
     if (busy) return;
     setBusy(true);
     setFailure("");
-    const pin = room.pins.find(source => source.kind + ":" + source.id === selected);
+    const pin = question === text && room.pins.find(source => source.kind + ":" + source.id === selected);
     try {
       await request("/posts", { text: question, ask, pin: pin && { kind: pin.kind, id: pin.id } });
-      if (question === text) setText("");
-      setSelected("");
+      if (question === text) { setText(""); setSelected(""); }
       await load();
       if (ask && !loadingMail) fetchMail();
     } catch (error) {
@@ -153,7 +168,7 @@ export default function ProjectRoom({ organizationId, investmentId, revision, on
       {room && <>
         <div className="rounded-xl bg-slate-950/50 p-4">
           <p className="mb-3 text-base font-semibold">{example}</p>
-          <button className={primary} disabled={busy} onClick={() => post(true, example)}>Podsumuj projekt</button>
+          <button className={primary} disabled={busy || loadingMail} onClick={() => post(true, example)}>Podsumuj projekt</button>
         </div>
         <p className="text-sm text-slate-300">Wpisy i pytania widzi zespół projektu. Symulator zestawia koszty, ustalenia i zadania. Każdy widzi źródła zgodnie z uprawnieniami.</p>
         <textarea value={text} onChange={event => setText(event.target.value)} aria-label="Wiadomość dla zespołu"
@@ -166,7 +181,7 @@ export default function ProjectRoom({ organizationId, investmentId, revision, on
         </select>
         <div className="flex flex-wrap gap-2">
           <button className={button} disabled={busy || (!text.trim() && !selected)} onClick={() => post(false)}>Wyślij do wątku</button>
-          <button className={button} disabled={busy || !text.trim()} onClick={() => post(true)}>Zapytaj AI</button>
+          <button className={button} disabled={busy || loadingMail || !text.trim()} onClick={() => post(true)}>Zapytaj AI</button>
           <button className={button} disabled={loadingMail} onClick={fetchMail}>Odczytaj pocztę</button>
         </div>
         <RoomBridge key={investmentId} organizationId={organizationId} investmentId={investmentId}/>
@@ -176,7 +191,7 @@ export default function ProjectRoom({ organizationId, investmentId, revision, on
             <p className="mb-2 text-xs font-medium text-sky-200">{channel[post.channel]} · {post.author} · {new Date(post.createdAt).toLocaleString("pl-PL")}</p>
             <p className="whitespace-pre-wrap">{post.text}</p>
             {post.pin && <Citation source={post.pin}/>}
-            {post.answer && <Summary answer={post.answer} room={room} mail={mail} loadingMail={loadingMail}/>}
+            {post.answer && <Summary questionId={post.id} answer={post.answer} room={room} mail={mail} loadingMail={loadingMail}/>}
           </article>)}
         </div>
         {room.next && <button className={button} onClick={() => load(room.next)}>Starsze wpisy</button>}

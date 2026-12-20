@@ -90,6 +90,18 @@ async function checkAccess(request, db, { organizationId, investmentId, invoiceI
   assert.equal(response.status(), 200);
   assert.doesNotMatch(await response.text(), new RegExp(invoiceId + "|Potwierdzam odbiór etapu"));
   assert.deepEqual((await (await request.get(path(organizationId) + "/mail", { headers })).json()).data.items, []);
+  const postAsMember = data => request.post(path(organizationId) + "/posts", { headers, data });
+  const pin = { kind: "invoice", id: invoiceId };
+  assert.equal((await postAsMember({ pin })).status(), 404);
+  assert.equal((await postAsMember({ channel: "WHATSAPP", text: "Wiadomość zespołu" })).status(), 200);
+  assert.equal((await (await room()).json()).data.posts[0].channel, "WEB");
+  const permission = financeAccess => db.organizationMembership.update({ where: { id: member.id }, data: { financeAccess } });
+  await permission(true);
+  assert.equal((await postAsMember({ pin })).status(), 200);
+  assert.equal((await (await room()).json()).data.posts[0].pin.id, invoiceId);
+  await permission(false);
+  assert.doesNotMatch(await (await room()).text(), new RegExp(invoiceId));
+  assert.equal((await postAsMember({ pin })).status(), 404);
   await db.organizationMembership.update({ where: { id: member.id }, data: { status: "REVOKED" } });
   assert.equal((await room()).status(), 403);
   const post = await request.post(path(organizationId) + "/posts", { headers, data: { text: "Denied" } });
