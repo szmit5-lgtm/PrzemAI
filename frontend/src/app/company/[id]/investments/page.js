@@ -156,7 +156,7 @@ export default function CompanyInvestments() {
               <div className="min-w-0"><h2 className="break-words text-xl font-bold"><Link className="hover:underline" href={"/company/"+encodeURIComponent(id)+"/investments/"+encodeURIComponent(item.id)}>{item.name}</Link></h2><p className="mt-1 text-xs text-slate-400">Status: {statusLabels[item.status]||"Nie określono"}</p></div>
             </div>
             <Link className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-cyan-300 px-4 font-bold text-slate-950"
-              href={"/company/"+encodeURIComponent(id)+"/investments/"+encodeURIComponent(item.id)}>Koszty i decyzje</Link>
+              href={"/company/"+encodeURIComponent(id)+"/investments/"+encodeURIComponent(item.id)+"#rozmowa"}>Rozmowa · koszty i decyzje</Link>
             {item.description&&<p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-slate-300">{item.description}</p>}
             {item.progress!=null&&<div className="mt-4">
               <div className="flex justify-between text-xs"><span>Postęp potwierdzony przez zespół</span><strong>{item.progress}%</strong></div>

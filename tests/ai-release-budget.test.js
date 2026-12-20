@@ -8,15 +8,15 @@ test("release budget verifies a three-part plan without calling OpenAI", async (
   const env = {
     OPENAI_API_KEY: "synthetic",
     OPENAI_DAILY_REQUEST_LIMIT: "250",
-    OPENAI_MONTHLY_BUDGET_PLN: "500",
+    OPENAI_MONTHLY_BUDGET_PLN: "200",
     OPENAI_PRICE_BOUNDS_JSON: JSON.stringify({
       "gpt-5.5": { input: 1, output: 1, validUntil: new Date(Date.now() + 60000).toISOString() }
     })
   };
   const usage = { daily: 0, monthly: 0n };
   const db = { $queryRaw: async () => [usage] };
-  await checkBudget(db, env);
-  for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "249" }, { OPENAI_MONTHLY_BUDGET_PLN: "499.99" }]) {
+  assert.deepEqual(await checkBudget(db, env), { daily: 250, monthlyMicroPln: "200000000" });
+  for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "249" }, { OPENAI_MONTHLY_BUDGET_PLN: "199.99" }]) {
     await assert.rejects(checkBudget(db, { ...env, ...change }), /AI_APPROVED_LIMIT_MISMATCH/);
   }
   for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "0" }, { OPENAI_MONTHLY_BUDGET_PLN: "0" }]) {
@@ -25,17 +25,17 @@ test("release budget verifies a three-part plan without calling OpenAI", async (
   usage.daily = 248;
   await assert.rejects(checkBudget(db, env), /AI_DAILY_HEADROOM/);
   usage.daily = 0;
-  usage.monthly = 500000000n;
+  usage.monthly = 200000000n;
   await assert.rejects(checkBudget(db, env), /AI_MONTHLY_HEADROOM/);
   await assert.rejects(checkBudget(db, { ...env, OPENAI_API_KEY: "" }), /MISSING_OPENAI_API_KEY/);
   await assert.rejects(checkBudget(db, { ...env, OPENAI_PRICE_BOUNDS_JSON: "{}" }), { code: "AI_PRICE_UNAVAILABLE" });
 });
 
-test("the approved gross ceiling is configurable up to 500 PLN and fails closed above it", () => {
+test("the approved gross ceiling is configurable up to 200 PLN and fails closed above it", () => {
   const { monthlyLimit, dailyLimit } = require("../lib/openAIRequestPolicy");
-  assert.equal(monthlyLimit("500"), 500000000n);
-  assert.equal(monthlyLimit("499.99"), 499990000n);
-  assert.throws(() => monthlyLimit("500.01"), { code: "AI_BUDGET_CONFIGURATION" });
+  assert.equal(monthlyLimit("200"), 200000000n);
+  assert.equal(monthlyLimit("199.99"), 199990000n);
+  assert.throws(() => monthlyLimit("200.01"), { code: "AI_BUDGET_CONFIGURATION" });
   assert.throws(() => dailyLimit("invalid"), { code: "AI_BUDGET_CONFIGURATION" });
 });
 
@@ -47,7 +47,7 @@ test("the OpenAI SDK wraps the local configuration failure without sending a req
     apiKey: "synthetic",
     ...openAIRequestPolicy({
       limit: () => 1,
-      monthly: () => monthlyLimit("501"),
+      monthly: () => monthlyLimit("201"),
       fetchRequest: () => assert.fail("Invalid configuration must not reach OpenAI")
     })
   });
@@ -60,28 +60,28 @@ test("the OpenAI SDK wraps the local configuration failure without sending a req
 
 test("zero budget and malformed prices fail without reservations or provider requests", async () => {
   const { openAIRequestPolicy } = require("../lib/openAIRequestPolicy");
-  const options = { limit: () => 1, monthly: () => 500000000n, priceBounds: "{",
+  const options = { limit: () => 1, monthly: () => 200000000n, priceBounds: "{",
     db: { $transaction: () => assert.fail("no reservation") },
     fetchRequest: () => assert.fail("no provider request") };
-  const url = "https://api.openai.com/v1/responses";
+  const url = "http://127.0.0.1/v1/responses";
   const request = { method: "POST", body: JSON.stringify({
     model: "gpt-5.5", max_output_tokens: 10,
     input: [{ role: "user", content: [{ type: "input_text", text: "test" }] }]
   }) };
   await assert.rejects(openAIRequestPolicy(options).fetch(url, request), { code: "AI_PRICE_UNAVAILABLE" });
   await assert.rejects(openAIRequestPolicy({ ...options, monthly: () => 0n }).fetch(url, request),
-    { code: "AI_MONTHLY_BUDGET_LIMIT" });
+    { code: "AI_ADMIN_DISABLED" });
 });
 
-test("production reports reject drift, incorrect SHA or cluster, and ceilings above 500 PLN", () => {
+test("production reports reject drift, incorrect SHA or cluster, and ceilings above 200 PLN", () => {
   const { compareProductionReports } = require("../scripts/check-ai-release-budget");
   const api = { result: "PASS", service: "api", shaMatches: true,
     releaseSha: "a".repeat(40), cluster: "7673220878021664822",
-    migrationsPending: 0, daily: 250, monthlyMicroPln: "500000000", quoteFingerprint: "a".repeat(64) };
+    migrationsPending: 0, daily: 250, monthlyMicroPln: "200000000", quoteFingerprint: "a".repeat(64) };
   const worker = { ...api, service: "worker" };
   assert.equal(compareProductionReports(api, worker), true);
   assert.equal(compareProductionReports(api, api), false);
-  for (const change of [{ daily: 249 }, { daily: 251 }, { monthlyMicroPln: "499990000" }]) {
+  for (const change of [{ daily: 249 }, { daily: 251 }, { monthlyMicroPln: "199990000" }]) {
     assert.equal(compareProductionReports({ ...api, ...change }, { ...worker, ...change }), false);
   }
   for (const change of [{ daily: 99 }, { quoteFingerprint: "b".repeat(64) }, { shaMatches: false },
@@ -89,8 +89,8 @@ test("production reports reject drift, incorrect SHA or cluster, and ceilings ab
     { releaseSha: "b".repeat(40) }, { releaseSha: "not-a-sha" }]) {
     assert.equal(compareProductionReports(api, { ...worker, ...change }), false);
   }
-  assert.equal(compareProductionReports({ ...api, monthlyMicroPln: "500000001" },
-    { ...worker, monthlyMicroPln: "500000001" }), false);
+  assert.equal(compareProductionReports({ ...api, monthlyMicroPln: "200000001" },
+    { ...worker, monthlyMicroPln: "200000001" }), false);
 });
 
 

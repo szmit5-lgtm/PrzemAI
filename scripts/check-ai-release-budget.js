@@ -2,18 +2,19 @@
 
 // Read-only, with no call to OpenAI. Run from the candidate's API and worker
 // environments after validating the database identity and deploying the schema.
-const { dailyLimit, monthlyLimit, estimateRequest } = require("../lib/openAIRequestPolicy");
+const { dailyLimit, monthlyLimit, estimateRequest, DEFAULT_DAILY_LIMIT, MAX_MONTHLY_MICRO_PLN } =
+  require("../lib/openAIRequestPolicy");
 
 async function checkBudget(db, env = process.env, models = ["gpt-5.5"]) {
   const requireSetting = name => {
     if (!env[name]?.trim()) throw new Error("MISSING_" + name);
     return env[name];
   };
-  requireSetting("OPENAI_API_KEY");
   const daily = dailyLimit(requireSetting("OPENAI_DAILY_REQUEST_LIMIT"));
   const monthly = monthlyLimit(requireSetting("OPENAI_MONTHLY_BUDGET_PLN"));
   if (daily === 0 || monthly === 0n) throw new Error("AI_ADMIN_DISABLED");
-  if (daily !== 250 || monthly !== 500000000n) throw new Error("AI_APPROVED_LIMIT_MISMATCH");
+  if (daily !== DEFAULT_DAILY_LIMIT || monthly !== MAX_MONTHLY_MICRO_PLN) throw new Error("AI_APPROVED_LIMIT_MISMATCH");
+  requireSetting("OPENAI_API_KEY");
   const prices = requireSetting("OPENAI_PRICE_BOUNDS_JSON");
   const costs = models.map(model => estimateRequest("https://api.openai.com/v1/responses", {
     method: "POST",
@@ -78,7 +79,8 @@ function compareProductionReports(api, worker) {
   return api?.service === "api" && worker?.service === "worker" && ["releaseSha", "cluster", "daily", "monthlyMicroPln", "quoteFingerprint"].every(key => api[key] === worker[key]) &&
     [api, worker].every(report => report.result === "PASS" && report.shaMatches === true &&
       report.cluster === clusterId && SHA_RE.test(report.releaseSha || "") && report.migrationsPending === 0 &&
-      report.daily === 250 && report.monthlyMicroPln === "500000000" && /^[a-f0-9]{64}$/.test(report.quoteFingerprint));
+      report.daily === DEFAULT_DAILY_LIMIT && report.monthlyMicroPln === String(MAX_MONTHLY_MICRO_PLN) &&
+      /^[a-f0-9]{64}$/.test(report.quoteFingerprint));
 }
 
 async function main(args) {

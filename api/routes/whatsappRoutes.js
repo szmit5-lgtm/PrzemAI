@@ -5,6 +5,7 @@ const prisma = require("../../lib/prisma");
 const verifyToken = require("../middleware/verifyToken");
 const { evaluateOutbound } = require("../services/WhatsAppPolicy");
 const { OrganizationService } = require("../services/OrganizationService");
+const { isRoomCommand, receiveWhatsApp } = require("../services/RoomBridge");
 const { PAIRING, createLink, redeemLink, linkedUserId, getBinding, prepareDraft } = require("../services/WhatsAppChatService");
 const { MESSAGE_ID, applyDeliveryStatus, approveAndSend, draftDigest } = require("../services/WhatsAppOutboundService");
 const { OPT_OUT, autoEnabled, autoReply, routineReply, updateConsent } = require("../services/WhatsAppRoutineReply");
@@ -85,16 +86,23 @@ router.post("/webhook", async (req, res) => {
             ? message.text.body.slice(0, 16000) : null;
           const media = ["image", "document", "audio"].includes(messageType) &&
             /^\d{1,32}$/.test(message[messageType]?.id || "") ? { id: message[messageType].id, type: messageType } : null;
+          const text = body ?? (media ? String(message[messageType].caption || "").slice(0, 12000) : null);
+          // Keep the command out of the company inbox, drafts and automatic replies.
+          // Persist only its deduplication receipt. Never import forwarded or group text.
+          const room = isRoomCommand(text);
+          const direct = !message.group_id && !message.context?.group_id &&
+            !message.context?.forwarded && !message.context?.frequently_forwarded;
           const pairing = PAIRING.exec(body?.trim() || "");
           const timestamp = Number(message.timestamp);
           const providerTimestamp = Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp < 4102444800
             ? timestamp : null;
           const receivedAt = providerTimestamp ? new Date(providerTimestamp * 1000) : new Date();
           deliveries.push({
-            code: pairing?.[1], media, providerTimestamp,
+            code: direct ? pairing?.[1] : null, media: room ? null : media, providerTimestamp,
+            roomText: room && direct ? body : null,
             data: { organizationId, phoneNumberId, contactWaId: message.from,
-              externalMessageId: message.id, messageType: pairing ? "pairing" : messageType,
-              text: pairing ? null : body ?? (media ? String(message[messageType].caption || "").slice(0, 12000) : null), receivedAt }
+              externalMessageId: message.id, messageType: room ? "project" : pairing ? "pairing" : messageType,
+              text: room || pairing ? null : text, receivedAt }
           });
         }
       }
@@ -103,13 +111,14 @@ router.post("/webhook", async (req, res) => {
       const queued = [];
       const insertedCount = await prisma.$transaction(async tx => {
         let count = 0;
-        for (const { code, media, providerTimestamp, data } of deliveries) {
+        for (const { code, media, providerTimestamp, data, roomText } of deliveries) {
           if ((data.messageType === "text" && data.text) || media) {
             const chatUserId = await linkedUserId(tx, data);
             if (chatUserId) data.metadata = { chatUserId, ...(media && { media }), ...(providerTimestamp && { providerTimestamp }) };
           }
           const inserted = await tx.whatsAppMessage.createMany({ data, skipDuplicates: true });
           count += inserted.count;
+          if (inserted.count && roomText) await receiveWhatsApp(tx, data, roomText, providerTimestamp);
           if (inserted.count && code) await redeemLink(tx, data, code);
           const userId = data.metadata?.chatUserId;
           if (inserted.count && userId && data.messageType === "text" && typeof data.text === "string") {
@@ -153,7 +162,7 @@ router.get("/organizations/:organizationId/messages", verifyToken, async (req, r
       return res.status(400).json({ success: false, error: "Nieprawidłowy kontakt." });
     const take = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
     const data = await prisma.whatsAppMessage.findMany({
-      where: { organizationId, ...(contactWaId ? { contactWaId } : {}) },
+      where: { organizationId, messageType: { notIn: ["project", "pairing"] }, ...(contactWaId ? { contactWaId } : {}) },
       orderBy: [{ receivedAt: "desc" }, { id: "desc" }], take,
       select: { id: true, contactWaId: true, direction: true, messageType: true,
         text: true, receivedAt: true }
@@ -176,7 +185,7 @@ router.get("/organizations/:organizationId/conversations", verifyToken, async (r
     });
     if (!membership) return res.sendStatus(403);
     const contacts = await prisma.whatsAppMessage.groupBy({
-      by: ["contactWaId"], where: { organizationId },
+      by: ["contactWaId"], where: { organizationId, messageType: { notIn: ["project", "pairing"] } },
       _max: { receivedAt: true }, _count: { _all: true },
       orderBy: { _max: { receivedAt: "desc" } }, take: 50
     });

@@ -783,3 +783,32 @@ export function setWhatsAppRoutineReplies(organizationId, contactWaId, enabled, 
         body: JSON.stringify({ contactWaId, enabled, ...(enabled && conversationId && { conversationId }) })
     });
 }
+
+export function createRoomTelegramLinkCode(organizationId, investmentId) {
+    return request("/api/telegram/room-link-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organizationId, investmentId })
+    });
+}
+
+export function revokeRoomTelegramLinks(organizationId, investmentId) {
+    return request("/api/telegram/revoke-room-links", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ organizationId, investmentId })
+    });
+}
+
+export function createWhatsAppLinkCode(organizationId) {
+    return request("/api/whatsapp/organizations/" + encodeURIComponent(organizationId) + "/link-code", {
+        method: "POST"
+    });
+}
+
+export function projectRoom(orgId, investmentId, action = "", body, signal) {
+    return request(investmentEndpoint(orgId, investmentId) + "/room" + action, {
+        signal, cache: "no-store",
+        ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    });
+}

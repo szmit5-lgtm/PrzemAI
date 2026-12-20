@@ -95,3 +95,16 @@ test("WWW returns the shared AI policy failure without exposing provider details
         assert.equal(res.headers["Cache-Control"], "private, no-store");
     } finally { service.chat = original; }
 });
+
+test("WWW presents disabled chat separately from a spent allowance", async t => {
+  const original = service.chat;
+  t.after(() => { service.chat = original; });
+  service.chat = async () => {
+    throw new Error("SDK wrapper", { cause: { code: "AI_ADMIN_DISABLED" } });
+  };
+  const res = response();
+  await controller.chat({ user: { id: "operator" }, body: { message: "Cześć" } }, res);
+  assert.equal(res.statusCode, 503);
+  assert.equal(res.body.code, "AI_ADMIN_DISABLED");
+  assert.equal(res.body.error, "Czat jest wyłączony");
+});
