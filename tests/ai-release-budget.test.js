@@ -8,15 +8,15 @@ test("release budget verifies a three-part plan without calling OpenAI", async (
   const env = {
     OPENAI_API_KEY: "synthetic",
     OPENAI_DAILY_REQUEST_LIMIT: "250",
-    OPENAI_MONTHLY_BUDGET_PLN: "500",
+    OPENAI_MONTHLY_BUDGET_PLN: "200",
     OPENAI_PRICE_BOUNDS_JSON: JSON.stringify({
       "gpt-5.5": { input: 1, output: 1, validUntil: new Date(Date.now() + 60000).toISOString() }
     })
   };
   const usage = { daily: 0, monthly: 0n };
   const db = { $queryRaw: async () => [usage] };
-  await checkBudget(db, env);
-  for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "249" }, { OPENAI_MONTHLY_BUDGET_PLN: "499.99" }]) {
+  assert.deepEqual(await checkBudget(db, env), { daily: 250, monthlyMicroPln: "200000000" });
+  for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "249" }, { OPENAI_MONTHLY_BUDGET_PLN: "199.99" }, { OPENAI_MONTHLY_BUDGET_PLN: "500" }]) {
     await assert.rejects(checkBudget(db, { ...env, ...change }), /AI_APPROVED_LIMIT_MISMATCH/);
   }
   for (const change of [{ OPENAI_DAILY_REQUEST_LIMIT: "0" }, { OPENAI_MONTHLY_BUDGET_PLN: "0" }]) {
@@ -25,7 +25,7 @@ test("release budget verifies a three-part plan without calling OpenAI", async (
   usage.daily = 248;
   await assert.rejects(checkBudget(db, env), /AI_DAILY_HEADROOM/);
   usage.daily = 0;
-  usage.monthly = 500000000n;
+  usage.monthly = 200000000n;
   await assert.rejects(checkBudget(db, env), /AI_MONTHLY_HEADROOM/);
   await assert.rejects(checkBudget(db, { ...env, OPENAI_API_KEY: "" }), /MISSING_OPENAI_API_KEY/);
   await assert.rejects(checkBudget(db, { ...env, OPENAI_PRICE_BOUNDS_JSON: "{}" }), { code: "AI_PRICE_UNAVAILABLE" });
@@ -73,18 +73,18 @@ test("zero budget and malformed prices fail without reservations or provider req
     { code: "AI_MONTHLY_BUDGET_LIMIT" });
 });
 
-test("production reports reject drift, incorrect SHA or cluster, and ceilings above 500 PLN", () => {
+test("production reports reject drift, incorrect SHA or cluster, and values other than the exact 200 PLN pilot", () => {
   const { compareProductionReports } = require("../scripts/check-ai-release-budget");
   const api = { result: "PASS", service: "api", shaMatches: true,
     releaseSha: "a".repeat(40), cluster: "7673220878021664822",
-    migrationsPending: 0, daily: 250, monthlyMicroPln: "500000000", quoteFingerprint: "a".repeat(64) };
+    migrationsPending: 0, daily: 250, monthlyMicroPln: "200000000", quoteFingerprint: "a".repeat(64) };
   const worker = { ...api, service: "worker" };
   assert.equal(compareProductionReports(api, worker), true);
   assert.equal(compareProductionReports(api, api), false);
-  for (const change of [{ daily: 249 }, { daily: 251 }, { monthlyMicroPln: "499990000" }]) {
+  for (const change of [{ daily: 249 }, { daily: 251 }, { monthlyMicroPln: "199990000" }, { monthlyMicroPln: "500000000" }]) {
     assert.equal(compareProductionReports({ ...api, ...change }, { ...worker, ...change }), false);
   }
-  for (const change of [{ daily: 99 }, { quoteFingerprint: "b".repeat(64) }, { shaMatches: false },
+  for (const change of [{ daily: 99 }, { monthlyMicroPln: "500000000" }, { quoteFingerprint: "b".repeat(64) }, { shaMatches: false },
     { cluster: "7708100274115854395" }, { migrationsPending: 1 },
     { releaseSha: "b".repeat(40) }, { releaseSha: "not-a-sha" }]) {
     assert.equal(compareProductionReports(api, { ...worker, ...change }), false);
