@@ -4,6 +4,9 @@
 // environments after validating the database identity and deploying the schema.
 const { dailyLimit, monthlyLimit, estimateRequest } = require("../lib/openAIRequestPolicy");
 
+// The rollout must match the current pilot, independently of the global policy ceiling.
+const PILOT_MONTHLY_MICRO_PLN = 200000000n;
+
 async function checkBudget(db, env = process.env, models = ["gpt-5.5"]) {
   const requireSetting = name => {
     if (!env[name]?.trim()) throw new Error("MISSING_" + name);
@@ -13,7 +16,7 @@ async function checkBudget(db, env = process.env, models = ["gpt-5.5"]) {
   const daily = dailyLimit(requireSetting("OPENAI_DAILY_REQUEST_LIMIT"));
   const monthly = monthlyLimit(requireSetting("OPENAI_MONTHLY_BUDGET_PLN"));
   if (daily === 0 || monthly === 0n) throw new Error("AI_ADMIN_DISABLED");
-  if (daily !== 250 || monthly !== 500000000n) throw new Error("AI_APPROVED_LIMIT_MISMATCH");
+  if (daily !== 250 || monthly !== PILOT_MONTHLY_MICRO_PLN) throw new Error("AI_APPROVED_LIMIT_MISMATCH");
   const prices = requireSetting("OPENAI_PRICE_BOUNDS_JSON");
   const costs = models.map(model => estimateRequest("https://api.openai.com/v1/responses", {
     method: "POST",
@@ -78,7 +81,7 @@ function compareProductionReports(api, worker) {
   return api?.service === "api" && worker?.service === "worker" && ["releaseSha", "cluster", "daily", "monthlyMicroPln", "quoteFingerprint"].every(key => api[key] === worker[key]) &&
     [api, worker].every(report => report.result === "PASS" && report.shaMatches === true &&
       report.cluster === clusterId && SHA_RE.test(report.releaseSha || "") && report.migrationsPending === 0 &&
-      report.daily === 250 && report.monthlyMicroPln === "500000000" && /^[a-f0-9]{64}$/.test(report.quoteFingerprint));
+      report.daily === 250 && report.monthlyMicroPln === String(PILOT_MONTHLY_MICRO_PLN) && /^[a-f0-9]{64}$/.test(report.quoteFingerprint));
 }
 
 async function main(args) {
