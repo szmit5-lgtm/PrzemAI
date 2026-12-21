@@ -218,6 +218,16 @@ function CompanyWorkspaceScope({id}){
        <Wallet size={18} aria-hidden="true"/> Finanse i KSeF
       </Link>
      </div>
+     {isOwner&&<div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <Link href={"/company/"+encodeURIComponent(id)+"/bank"} prefetch={false}
+       className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-slate-500 bg-[#1b365a] px-3 text-sm font-semibold text-slate-50 hover:bg-[#24466e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200">
+       <Wallet size={18} aria-hidden="true"/> Rachunki bankowe · dodaj wyciąg
+      </Link>
+      {org.slug?.toLowerCase()==="dekonica"&&<Link href="/agents/mail/alerts" prefetch={false}
+       className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-slate-500 bg-[#1b365a] px-3 text-sm font-semibold text-slate-50 hover:bg-[#24466e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200">
+       <FileText size={18} aria-hidden="true"/> Poczta Dekoniki · sprawdź odczyt
+      </Link>}
+     </div>}
     </nav>
     {isAdmin&&org.slug?.toLowerCase()==="dekonica"&&<HeatPumpQuote key={id}/>}
     {isOwner&&<div id="company-today-whatsapp" tabIndex={-1} className="scroll-mt-4"><CompanyTodayWhatsApp key={"today-"+id} organizationId={id}/></div>}
