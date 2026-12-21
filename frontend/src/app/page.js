@@ -10,8 +10,8 @@ import Navbar from "./components/Navbar";
 import UserMenu from "./components/UserMenu";
 import CompanyBankSnapshot from "./components/CompanyBankSnapshot";
 import {
- getAgents,getExecutiveDashboard,getFinanceSummary,
- getOrganizations,getOrganizationInvestments,getOrganizationFinanceSummary,getOrganizationFinanceAnnualReport,getFinancePeriodReport
+ getAgents,getExecutiveDashboard,
+ getOrganizations,getOrganizationInvestments,getOrganizationFinanceSummary,getOrganizationFinanceAnnualReport
 } from "@/lib/api";
 
 const EMPTY_ORGANIZATIONS=[];
@@ -87,10 +87,13 @@ export default function HomePage() {
  const [companySearch,setCompanySearch]=useState("");
  const [simpleMode,setSimpleMode]=useState(false);
  const [primaryCompany,setPrimaryCompany]=useState("");
+ const [scopeReady,setScopeReady]=useState(false);
+ const selectedOrg=organizations.find(o=>o.id===primaryCompany);
+ const scopedId=selectedOrg?.id||"";
  const [companyFinanceState,setCompanyFinance]=useState(null);
  const [companyFinanceError,setCompanyFinanceError]=useState("");
  const [companyReportState,setCompanyReport]=useState(null);
- useEffect(()=>{try{setPrimaryCompany(window.localStorage.getItem("przemai-primary-organization")||"");}catch{}},[]);
+ useEffect(()=>{try{setPrimaryCompany(window.localStorage.getItem("przemai-primary-organization")||"");}catch{}finally{setScopeReady(true);}},[]);
  useEffect(()=>{try{setSimpleMode(window.localStorage.getItem("przemai-dashboard-mode")==="simple");}catch{}},[]);
  const switchMode=mode=>{setSimpleMode(mode);try{window.localStorage.setItem("przemai-dashboard-mode",mode?"simple":"full");}catch{}};
  useEffect(()=>{
@@ -103,77 +106,88 @@ export default function HomePage() {
   return()=>{active=false;};
  },[refresh]);
  useEffect(()=>{
+  if(!scopedId){setData(null);setErrors(0);setLoading(false);return;}
   let alive=true;
   setLoading(true);
-  Promise.allSettled([
-   getExecutiveDashboard(),getAgents(),getFinanceSummary(),
-   getFinancePeriodReport(new Date().getFullYear())
-  ]).then(results=>{
+  Promise.allSettled([getExecutiveDashboard(),getAgents()]).then(results=>{
    if(!alive)return;
    setErrors(results.filter(r=>r.status==="rejected").length);
    setData({
     executive:readValue(results[0],"dashboard"),
-    agents:readValue(results[1],"data")||[],
-    finance:readValue(results[2],"data"),
-    report:readValue(results[3],"data")
+    agents:readValue(results[1],"data")||[]
    });
   }).finally(()=>{if(alive)setLoading(false);});
   return()=>{alive=false;};
- },[refresh]);
+ },[scopedId,refresh]);
  useEffect(()=>{
-  const allowed=organizations.some(o=>o.id===primaryCompany);
-  if(!allowed){setCompanyFinance(null);setCompanyReport(null);setCompanyFinanceError("");return;}
+  if(!scopedId){setCompanyFinance(null);setCompanyReport(null);setCompanyFinanceError("");return;}
   let active=true;setCompanyFinance(null);setCompanyReport(null);setCompanyFinanceError("");
-  getOrganizationFinanceAnnualReport(primaryCompany,new Date().getFullYear()).then(result=>{if(active)setCompanyReport({organizationId:primaryCompany,data:result?.data||null});}).catch(()=>{if(active)setCompanyReport(null);});
-  getOrganizationFinanceSummary(primaryCompany).then(result=>{
-   if(active)setCompanyFinance({organizationId:primaryCompany,data:result?.data||null});
+  getOrganizationFinanceAnnualReport(scopedId,new Date().getFullYear()).then(result=>{if(active)setCompanyReport({organizationId:scopedId,data:result?.data||null});}).catch(()=>{if(active)setCompanyReport(null);});
+  getOrganizationFinanceSummary(scopedId).then(result=>{
+   if(active)setCompanyFinance({organizationId:scopedId,data:result?.data||null});
   }).catch(error=>{if(active)setCompanyFinanceError(error?.message||"Nie można pobrać KSeF.");});
   return()=>{active=false;};
- },[primaryCompany,organizations]);
+ },[scopedId,refresh]);
  const selectPrimaryCompany=id=>{
   setPrimaryCompany(id);
   try{if(id)window.localStorage.setItem("przemai-primary-organization",id);
-   else window.localStorage.removeItem("przemai-primary-organization");}catch{}
+   else {window.localStorage.removeItem("przemai-primary-organization");window.localStorage.removeItem("przemai-active-organization");}}catch{}
  };
  const agents=Array.isArray(data?.agents)?data.agents:[];
- const selectedOrg=organizations.find(o=>o.id===primaryCompany);
  const companyFinance=selectedOrg&&companyFinanceState?.organizationId===primaryCompany?companyFinanceState.data:null;
  const companyReport=selectedOrg&&companyReportState?.organizationId===primaryCompany?companyReportState.data:null;
- const projectScope=JSON.stringify([primaryCompany,organizations.map(o=>o.id)]);
+ const projectScope=scopedId;
  useEffect(()=>{
-  if(!organizationRows)return;
+  if(!scopedId){setOrgProjects(null);return;}
   let active=true;
-  const orgs=organizations.filter(o=>!primaryCompany||o.id===primaryCompany);
+  const orgs=organizationRows.filter(o=>o.id===scopedId);
   Promise.allSettled(orgs.map(async o=>{
    const r=await getOrganizationInvestments(o.id);
    if(!Array.isArray(r?.data?.items))throw Error("Nieprawidłowa lista inwestycji");
    return r.data.items.map(p=>({...p,company:o.displayName||o.name,organizationId:o.id}));
   })).then(results=>{if(active)setOrgProjects({scope:projectScope,items:results.flatMap(r=>r.status==="fulfilled"?r.value:[]),error:results.some(r=>r.status==="rejected")});});
   return()=>{active=false;};
- },[projectScope,organizationRows]);
+ },[projectScope,organizationRows,refresh]);
  const currentProjects=orgProjects?.scope===projectScope?orgProjects:null;
  const projects=primaryCompany&&!selectedOrg?[]:currentProjects?.items||[];
  const investmentHref=selectedOrg?"/company/"+encodeURIComponent(selectedOrg.id)+"/investments":"/company/setup";
 
  const summary=data?.executive?.summary||{};
- const finance=data?.finance||{};
- const amounts=Array.isArray(finance.amounts)?finance.amounts:[];
- // Different currencies must never be added to PLN.
- const purchasePLN=amounts.find(a=>a.currency==="PLN"&&a.direction==="INCOMING");
- const salesPLN=amounts.find(a=>a.currency==="PLN"&&a.direction==="OUTGOING");
  const enabled=agents.filter(a=>a.enabled).length;
- const reportRows=primaryCompany?(selectedOrg?(companyReport?.rows||[]):[]):(Array.isArray(data?.report?.rows)?data.report.rows:[]);
+ const reportRows=Array.isArray(companyReport?.rows)?companyReport.rows:[];
  const chart=useMemo(()=>months.map((label,index)=>{
-   const rows=reportRows.filter(r=>r.currency==="PLN"&&(primaryCompany?r.month===index+1:r.period==="MONTH"&&r.number===index+1));
-   const total=group=>rows.filter(r=>primaryCompany?r.direction===group:r.group===group).reduce((s,r)=>s+Number(r.gross||0),0);
-   return {label,sales:total(primaryCompany?"OUTGOING":"INVOICED_SALES"),purchase:total(primaryCompany?"INCOMING":"INVOICED_PURCHASES")};
- }),[reportRows,primaryCompany]);
+   const rows=reportRows.filter(r=>r.currency==="PLN"&&r.month===index+1);
+   const total=group=>rows.filter(r=>r.direction===group).reduce((s,r)=>s+Number(r.gross||0),0);
+   return {label,sales:total("OUTGOING"),purchase:total("INCOMING")};
+ }),[reportRows]);
  const chartMax=Math.max(1,...chart.flatMap(r=>[r.sales,r.purchase]));
  const nowMonth=new Date().getMonth();
  const shownMonths=chart.slice(0,Math.max(3,nowMonth+1));
  const filteredCompanies=organizations.filter(o=>
   (o.displayName||o.name||"").toLocaleLowerCase("pl-PL").includes(companySearch.toLocaleLowerCase("pl-PL")));
  const ready=data!==null;
+ if(!scopeReady||primaryCompany&&organizationRows===null)return <main className="min-h-screen bg-[#080e20] p-6 text-slate-100"><p role="status">Ustalanie zakresu pulpitu…</p></main>;
+ if(!scopedId)return <main className="min-h-screen bg-[#080e20] p-4 text-slate-100 sm:p-8">
+  <div className="mx-auto max-w-4xl space-y-4">
+   <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-600 bg-[#14223d] p-4">
+    <strong>PrzemAI · Konto osobiste</strong><UserMenu showTasks={false} selectedCompany="" onSelectCompany={selectPrimaryCompany}/>
+   </header>
+   <section aria-labelledby="personal-title" className="rounded-3xl border border-slate-600 bg-[#14223d] p-6">
+    <h1 id="personal-title" className="text-2xl font-bold sm:text-3xl">Co chcesz dziś załatwić?</h1>
+    <p className="mt-2 text-sm text-slate-200">Jesteś w przestrzeni osobistej. Inwestycje, rachunki i faktury znajdziesz po wybraniu spółki.</p>
+    <Link href="/chat?zakres=osobisty" prefetch={false} className="mt-4 inline-flex min-h-12 items-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white"><MessageSquareText size={18}/> Otwórz rozmowę osobistą</Link>
+   </section>
+   <section aria-label="Przejdź do spółki" className="rounded-2xl border border-slate-600 bg-[#14223d] p-4">
+    <h2 className="text-base font-bold">Przejdź do spółki</h2>
+    <div className="mt-3 flex flex-wrap gap-2">
+     {organizations.map(o=><button key={o.id} type="button" onClick={()=>selectPrimaryCompany(o.id)} className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-slate-500 px-3 text-left text-sm hover:bg-[#24466e]"><Building2 size={16} className="shrink-0"/><span className="min-w-0 break-words">{o.displayName||o.name}</span></button>)}
+    </div>
+    {organizationRows===null&&<p role="status" className="text-sm text-slate-300">Pobieranie listy spółek…</p>}
+    {organizationsError&&<button type="button" onClick={()=>setRefresh(v=>v+1)} className="min-h-11 text-sm text-sky-200 underline">Nie udało się pobrać spółek. Spróbuj ponownie.</button>}
+    {organizationRows&&!organizationsError&&!organizations.length&&<p className="text-sm text-slate-300">Brak dostępnych spółek.</p>}
+   </section>
+  </div>
+ </main>;
  return <main className="min-h-screen min-w-0 overflow-x-clip bg-[#080e20] text-slate-100">
   <div className="mx-auto grid min-h-screen max-w-[2200px] min-w-0 lg:grid-cols-[205px_minmax(0,1fr)]">
    <aside className="hidden min-w-0 border-r border-violet-300/10 bg-gradient-to-b from-[#11152e] to-[#080e20] px-3 py-5 lg:flex lg:flex-col">
@@ -215,7 +229,7 @@ export default function HomePage() {
        <button type="button" aria-pressed={simpleMode} onClick={()=>switchMode(true)} className={"rounded-lg px-3 py-2 "+(simpleMode?"bg-blue-700 text-white":"text-slate-200")}>Uproszczony</button>
        <button type="button" aria-pressed={!simpleMode} onClick={()=>switchMode(false)} className={"rounded-lg px-3 py-2 "+(!simpleMode?"bg-blue-700 text-white":"text-slate-200")}>Pełny</button>
       </div>
-      <UserMenu/>
+      <UserMenu selectedCompany={scopedId} onSelectCompany={selectPrimaryCompany}/>
      </div>
     </header>
     <div className="lg:hidden"><Navbar organizationId={["OWNER","ADMIN"].includes(selectedOrg?.role) ? selectedOrg.id : null}/></div>
@@ -227,7 +241,7 @@ export default function HomePage() {
       <h1 id="dashboard-assistant-heading" className="mt-2 break-words text-3xl font-bold tracking-tight text-slate-50 sm:text-4xl">Co chcesz dziś załatwić?</h1>
       <p className="mt-2 max-w-md text-sm leading-6 text-slate-200">Zacznij od pytania o sprawę, która jest dziś dla Ciebie ważna. Nie musisz wybierać agenta.</p>
       <div className="mt-5 flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
-       <Link href={selectedOrg?"/chat?firma="+encodeURIComponent(selectedOrg.id):primaryCompany?"/chat":"/chat?zakres=osobisty"} prefetch={false}
+       <Link href={"/chat?firma="+encodeURIComponent(scopedId)} prefetch={false}
         className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-200 sm:w-auto">
         <MessageSquareText aria-hidden="true" size={18}/> {selectedOrg?"Zapytaj o "+(selectedOrg.displayName||selectedOrg.name):"Otwórz rozmowę"} <ArrowUpRight aria-hidden="true" size={16}/>
        </Link>
@@ -284,9 +298,9 @@ export default function HomePage() {
       <AlertCircle size={18} className="mt-0.5 shrink-0"/>Nie wszystkie moduły odpowiedziały. Brakujących wartości nie zastępujemy przykładowymi danymi.
      </div>}
     <section className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-     <Metric label="Faktury z KSeF" value={ready?(primaryCompany?(selectedOrg?(companyFinance?.count??"—"):"—"):(finance.ksef??"—")):"…"} icon={FileText} accent="blue" foot="Dokumenty pobrane dla bieżącego konta"/>
-     <Metric label="Faktury zakupowe PLN" value={ready?(primaryCompany?(selectedOrg&&companyFinance?money(companyFinance.amounts?.find(a=>a.currency==="PLN"&&a.direction==="INCOMING")?.gross):"—"):(data?.finance?money(purchasePLN?.gross):"—")):"…"} icon={Wallet} accent="orange" foot="Łączna wartość brutto faktur, nie płatności"/>
-     <Metric label="Faktury sprzedażowe PLN" value={ready?(primaryCompany?(selectedOrg&&companyFinance?money(companyFinance.amounts?.find(a=>a.currency==="PLN"&&a.direction==="OUTGOING")?.gross):"—"):(data?.finance?money(salesPLN?.gross):"—")):"…"} icon={BarChart3} accent="green" foot="Łączna wartość brutto faktur, nie wpływy bankowe"/>
+     <Metric label="Faktury z KSeF" value={companyFinance?.count??"—"} icon={FileText} accent="blue" foot="Dokumenty pobrane dla bieżącego konta"/>
+     <Metric label="Faktury zakupowe PLN" value={money(companyFinance?.amounts?.find(a=>a.currency==="PLN"&&a.direction==="INCOMING")?.gross)} icon={Wallet} accent="orange" foot="Łączna wartość brutto faktur, nie płatności"/>
+     <Metric label="Faktury sprzedażowe PLN" value={money(companyFinance?.amounts?.find(a=>a.currency==="PLN"&&a.direction==="OUTGOING")?.gross)} icon={BarChart3} accent="green" foot="Łączna wartość brutto faktur, nie wpływy bankowe"/>
      <Metric label="Włączeni agenci" value={ready?enabled+" / "+agents.length:"…"} icon={Bot} accent="purple" foot="Financial Agent i agenci zleceń"/>
     </section>
     <div className={"mt-3 grid min-w-0 gap-3 "+(simpleMode?"":"xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]")}>
