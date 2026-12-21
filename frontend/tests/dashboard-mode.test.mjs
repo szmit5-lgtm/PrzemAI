@@ -31,8 +31,8 @@ test("company chooser links only to organizations returned for the account", () 
   assert.match(chooser, /organizations\.map\(o=><div key=\{o\.id\}/);
   assert.match(chooser, /onClick=\{\(\)=>selectPrimaryCompany\(o\.id\)\}/);
   assert.match(chooser, /href=\{"\/company\/"\+encodeURIComponent\(o\.id\)\}/);
-  assert.match(page, /const allowed=organizations\.some\(o=>o\.id===primaryCompany\)/);
-  assert.match(page, /if\(!allowed\)\{setCompanyFinance\(null\);setCompanyReport\(null\)/);
+  assert.match(page, /const selectedOrg=organizations\.find\(o=>o\.id===primaryCompany\)/);
+  assert.match(page, /if\(!scopedId\)\{setCompanyFinance\(null\);setCompanyReport\(null\)/);
   assert.match(page, /selectedOrg&&companyFinanceState\?\.organizationId===primaryCompany/);
   assert.match(page, /selectedOrg&&companyReportState\?\.organizationId===primaryCompany/);
   assert.match(page, /const projects=primaryCompany&&!selectedOrg\?\[\]/);
@@ -40,11 +40,13 @@ test("company chooser links only to organizations returned for the account", () 
   assert.match(page, /bez niezweryfikowanej konsolidacji/);
 });
 
-test("company selector keeps aggregate view explicitly non-financial", () => {
+test("company selector does not aggregate projects or unscoped financial data", () => {
   assert.match(page, /Nie znaleziono spółek przypisanych do konta/);
   assert.match(page, /nie sumuje danych osobistych ani nie ujawnia danych innych kont/);
   assert.match(page, /getOrganizations\(\)/);
-  assert.doesNotMatch(page, /organizations\.concat\(/);
+  assert.doesNotMatch(page, /organizations\.concat\(|!primaryCompany\|\||getFinanceSummary|getFinancePeriodReport/);
+  assert.match(page, /if\(!scopedId\)\{setOrgProjects\(null\);return;\}/);
+  assert.match(page, /organizationRows\.filter\(o=>o\.id===scopedId\)/);
 });
 
 test("chat-first hero is present in both dashboard modes and opens existing chat", () => {
@@ -53,10 +55,34 @@ test("chat-first hero is present in both dashboard modes and opens existing chat
   assert.ok(assistantStart >= 0 && modeLayoutStart > assistantStart);
   const hero = page.slice(assistantStart, modeLayoutStart);
   assert.match(hero, /<h1 id="dashboard-assistant-heading"/);
-  assert.ok(hero.includes('<Link href={selectedOrg?"/chat?firma="+encodeURIComponent(selectedOrg.id):primaryCompany?"/chat":"/chat?zakres=osobisty"} prefetch={false}'));
-  assert.match(hero, /Otwórz rozmowę/);
+  assert.ok(hero.includes('<Link href={"/chat?firma="+encodeURIComponent(scopedId)} prefetch={false}'));
+  assert.match(hero, /Zapytaj o/);
   assert.match(hero, /onClick=\{\(\)=>setRefresh\(v=>v\+1\)\}/);
   assert.match(hero, /focus-visible:outline/);
   assert.match(hero, /motion-safe:animate-spin/);
   assert.doesNotMatch(hero, /<input|fetch\(/);
+});
+
+const userMenu = fs.readFileSync(new URL("../src/app/components/UserMenu.js", import.meta.url), "utf8");
+
+test("personal dashboard mounts no company components or generic links even after a company was selected", () => {
+  const personal = page.slice(page.indexOf("if(!scopedId)return <main"), page.indexOf(' return <main className="min-h-screen min-w-0 overflow-x-clip'));
+  assert.match(personal, /Konto osobiste/);
+  assert.match(personal, /href="\/chat\?zakres=osobisty" prefetch=\{false\}/);
+  assert.match(personal, /<UserMenu showTasks=\{false\}/);
+  assert.match(personal, /onClick=\{\(\)=>selectPrimaryCompany\(o\.id\)\}/);
+  assert.doesNotMatch(personal, /<Navbar|<CompanyBankSnapshot|<Metric|href="\/(finance|agents|tasks)/);
+  assert.match(page, /if\(!scopedId\)\{setData\(null\);setErrors\(0\);setLoading\(false\);return;\}/);
+  assert.match(userMenu, /if\(showTasks\)getTasks\(/);
+  assert.match(userMenu, /if\(onSelectCompany\)\{onSelectCompany\(id\);return;\}/);
+  assert.match(userMenu, /removeItem\("przemai-primary-organization"\);\s*window\.location\.assign\("\/"\)/);
+});
+
+
+test("Dekonica project shortcuts use only verified scoped projects and are not in the personal dashboard", () => {
+  const personal = page.slice(page.indexOf("if(!scopedId)return <main"), page.indexOf(' return <main className="min-h-screen min-w-0 overflow-x-clip'));
+  assert.doesNotMatch(personal, /quick-projects|Moje projekty/);
+  assert.match(page, /selectedOrg\?\.slug\?\.toLowerCase\(\)==="dekonica"\?\["mielno","zgorzelec"\]/);
+  assert.match(page, /p\.organizationId===scopedId&&p\.id/);
+  assert.match(page, /return matches\.length===1\?matches:\[\]/);
 });
