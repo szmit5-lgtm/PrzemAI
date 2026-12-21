@@ -150,6 +150,11 @@ export default function HomePage() {
  },[projectScope,organizationRows,refresh]);
  const currentProjects=orgProjects?.scope===projectScope?orgProjects:null;
  const projects=primaryCompany&&!selectedOrg?[]:currentProjects?.items||[];
+ const quickProjects=selectedOrg?.slug?.toLowerCase()==="dekonica"?["mielno","zgorzelec"].flatMap(label=>{
+  const matches=projects.filter(p=>p.organizationId===scopedId&&p.id&&
+   (p.name||"").toLocaleLowerCase("pl-PL").split(/[^\p{L}\p{N}]+/u).includes(label));
+  return matches.length===1?matches:[];
+ }):[];
  const investmentHref=selectedOrg?"/company/"+encodeURIComponent(selectedOrg.id)+"/investments":"/company/setup";
 
  const summary=data?.executive?.summary||{};
@@ -233,6 +238,20 @@ export default function HomePage() {
      </div>
     </header>
     <div className="lg:hidden"><Navbar organizationId={["OWNER","ADMIN"].includes(selectedOrg?.role) ? selectedOrg.id : null}/></div>
+    {quickProjects.length>0&&<section aria-labelledby="quick-projects-heading"
+     className="mt-3 rounded-2xl border border-slate-600 bg-[#14223d] p-3 sm:px-4">
+     <h2 id="quick-projects-heading" className="text-sm font-bold text-slate-50">Moje projekty</h2>
+     <ul className="mt-2 grid grid-cols-2 gap-2 sm:max-w-2xl">
+      {quickProjects.map(p=><li key={p.organizationId+":"+p.id} className="min-w-0">
+       <Link href={"/company/"+encodeURIComponent(p.organizationId)+"/investments/"+encodeURIComponent(p.id)}
+        prefetch={false}
+        className="flex min-h-11 items-center justify-between gap-1 rounded-xl border border-slate-500 bg-[#1b365a] px-2 py-2 text-sm font-bold text-slate-50 hover:bg-[#24466e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200 sm:px-3">
+        <span className="min-w-0 break-words">{p.name}<span className="block text-xs font-normal text-slate-200">{p.company}</span></span>
+        <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-sky-200"/>
+       </Link>
+      </li>)}
+     </ul>
+    </section>}
     <section aria-labelledby="dashboard-assistant-heading"
      className="relative isolate mt-3 grid min-w-0 gap-5 overflow-hidden rounded-3xl border border-slate-600 bg-[#14223d] px-5 py-7 text-slate-50 shadow-sm sm:px-8 sm:py-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)]">
      <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-32 -z-10 h-80 w-80 rounded-full bg-sky-500/15 blur-3xl"/>

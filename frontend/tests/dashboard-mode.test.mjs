@@ -77,3 +77,12 @@ test("personal dashboard mounts no company components or generic links even afte
   assert.match(userMenu, /if\(onSelectCompany\)\{onSelectCompany\(id\);return;\}/);
   assert.match(userMenu, /removeItem\("przemai-primary-organization"\);\s*window\.location\.assign\("\/"\)/);
 });
+
+
+test("Dekonica project shortcuts use only verified scoped projects and are not in the personal dashboard", () => {
+  const personal = page.slice(page.indexOf("if(!scopedId)return <main"), page.indexOf(' return <main className="min-h-screen min-w-0 overflow-x-clip'));
+  assert.doesNotMatch(personal, /quick-projects|Moje projekty/);
+  assert.match(page, /selectedOrg\?\.slug\?\.toLowerCase\(\)==="dekonica"\?\["mielno","zgorzelec"\]/);
+  assert.match(page, /p\.organizationId===scopedId&&p\.id/);
+  assert.match(page, /return matches\.length===1\?matches:\[\]/);
+});
