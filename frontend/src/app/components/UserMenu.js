@@ -8,7 +8,7 @@ import { getProfile, getTasks, getOrganizations } from "@/lib/api";
 
 const frontendBuild = process.env.NEXT_PUBLIC_PRZEMAI_BUILD || "lokalna";
 
-export default function UserMenu() {
+export default function UserMenu({showTasks=true, selectedCompany, onSelectCompany}={}) {
   const [user, setUser] = useState(null);
   const [taskCount, setTaskCount] = useState(null);
   const [companies,setCompanies]=useState([]);
@@ -19,26 +19,29 @@ export default function UserMenu() {
     let active = true;
     getProfile().then(data => { if (active) setUser(data?.user || null); }).catch(() => {});
     // Task retrieval is optional: an unavailable task endpoint must not log the user out.
-    getTasks().then(data => { if (active) setTaskCount(data?.items?.length ?? null); }).catch(() => {});
+    if(showTasks)getTasks().then(data => { if (active) setTaskCount(data?.items?.length ?? null); }).catch(() => {});
     getOrganizations().then(data => { if(active)setCompanies(Array.isArray(data?.data)?data.data:[]); }).catch(()=>{});
     return () => { active = false; };
-  }, []);
+  }, [showTasks]);
 
   function logout() {
     localStorage.removeItem("token");
+    localStorage.removeItem("przemai-primary-organization");
     localStorage.removeItem("przemai-active-organization");
     window.location.assign("/login");
   }
 
   const companyRoute=pathname.match(/^\/company\/([^/]+)$/);
-  const activeCompany=companyRoute?decodeURIComponent(companyRoute[1]):"";
+  const activeCompany=selectedCompany??(companyRoute?decodeURIComponent(companyRoute[1]):"");
 
   function chooseCompany(id){
+    if(onSelectCompany){onSelectCompany(id);return;}
     if(id){
       localStorage.setItem("przemai-active-organization",id);
       window.location.assign("/company/"+encodeURIComponent(id));
     }else{
       localStorage.removeItem("przemai-active-organization");
+      localStorage.removeItem("przemai-primary-organization");
       window.location.assign("/");
     }
   }
@@ -59,7 +62,7 @@ export default function UserMenu() {
           {companies.map(company=><option key={company.id} value={company.id}>{company.displayName||company.name}</option>)}
         </select>
        </label>}
-      {taskCount !== null && <Link href="/tasks" aria-label={`Zadania: ${taskCount}`} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 ${dark ? "bg-white/10" : "bg-slate-100"}`}><CheckSquare size={15}/>{taskCount}</Link>}
+      {showTasks && taskCount !== null && <Link href="/tasks" aria-label={`Zadania: ${taskCount}`} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 ${dark ? "bg-white/10" : "bg-slate-100"}`}><CheckSquare size={15}/>{taskCount}</Link>}
       <span title="Wersja interfejsu, nie backendu" className="text-xs opacity-70">UI {frontendBuild}</span>
       <button type="button" onClick={logout} className={`inline-flex items-center gap-1 rounded-lg border px-3 py-2 transition ${dark ? "border-white/15 hover:bg-white/10" : "border-slate-200 hover:bg-slate-100"}`}><LogOut size={15}/>Wyloguj</button>
     </div>
