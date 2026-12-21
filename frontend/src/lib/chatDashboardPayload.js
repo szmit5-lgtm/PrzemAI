@@ -45,3 +45,22 @@ export function parseChatArchiveResponse(response) {
     }
     return true;
 }
+
+export function assertChatScope(response, kind, organizationId) {
+    if (response?.scope?.kind !== kind || response.scope.organizationId !== organizationId) {
+        throw new Error("Serwer nie potwierdził wybranego zakresu historii.");
+    }
+    return response;
+}
+
+export function parseScopedChatDetail(response, id, kind, organizationId) {
+    const thread = parseChatDetailResponse(assertChatScope(response, kind, organizationId), id);
+    if (!thread.messages.some(item => item.role === "user") ||
+        thread.messages.some(({ metadata }) => !metadata || metadata.restricted ||
+            (kind === "personal"
+                ? metadata.workspaceScope !== "personal" || metadata.organizationId != null
+                : metadata.organizationId !== organizationId))) {
+        throw new Error("Nie potwierdzono zakresu wszystkich wiadomości w tym wątku.");
+    }
+    return thread;
+}

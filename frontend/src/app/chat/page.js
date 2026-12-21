@@ -12,11 +12,12 @@ import Navbar from "../components/Navbar";
 import UserMenu from "../components/UserMenu";
 import {
   parseChatListResponse,parseChatDetailResponse,
-  parseChatSendResponse,parseChatArchiveResponse
+  parseChatSendResponse,parseChatArchiveResponse,assertChatScope,parseScopedChatDetail
 } from "@/lib/chatDashboardPayload";
 import {
   sendChatMessage,getConversations,getConversation,deleteConversation,transcribeVoice,getOrganizations,getOrganizationWorkspace,
-  sendChatAttachment,downloadChatReport,sendChatReportToTelegram,getInvestmentPanel
+  sendChatAttachment,downloadChatReport,sendChatReportToTelegram,getInvestmentPanel,
+  getScopedChatHistory,getScopedChatThread,sendPersonalChatMessage
 } from "@/lib/api";
 import {pollChatProgress} from "@/lib/pollChatProgress.mjs";
 import {combineVoiceText,shouldSubmitVoiceTurn} from "@/lib/voiceInputPayload";
@@ -60,6 +61,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
  const [loadingConversations,setLoadingConversations]=useState(true);
  const [loadingConversation,setLoadingConversation]=useState(false);
  const [conversationsError,setConversationsError]=useState(false);
+ const [historyLimited,setHistoryLimited]=useState(false);
  const [error,setError]=useState("");
  const [sidebarOpen,setSidebarOpen]=useState(false);
  const [listening,setListening]=useState(false);
@@ -83,7 +85,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
  useEffect(()=>{
    if(!activeConversationId||!hasPending)return;
    return pollChatProgress(
-     async ()=>parseChatDetailResponse(await getConversation(activeConversationId),activeConversationId),
+     async ()=>readThread(activeConversationId),
      data=>{
        const snapshot=new Map(data.messages.map(item=>[item.id,item]));
        setMessages(items=>items.map(item=>{
@@ -91,7 +93,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
          return item.pending&&updated?{...item,content:updated.content,pending:Boolean(updated.metadata?.pending)}:item;
        }));
      });
- },[activeConversationId,hasPending]);
+ },[activeConversationId,hasPending,scopeBlocked,selectedScope]);
 
  useEffect(()=>{
    let active=true;
@@ -150,7 +152,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
  },[]);
  useEffect(()=>{
    loadConversations();
- },[pinnedEntry]);
+ },[pinnedEntry,scopeBlocked,selectedScope]);
  useEffect(()=>{
    messagesEndRef.current?.scrollIntoView({behavior:"smooth",block:"end"});
  },[messages,loading,loadingConversation]);
@@ -268,14 +270,28 @@ function ChatWorkspace({requestedCompany,personalEntry}){
      setVoiceError("Twoja przeglądarka może nie odczytywać odpowiedzi głosowo.");
    if(!next)window.speechSynthesis?.cancel();
  }
+ const historyKind=personalEntry?"personal":"company";
+ const historyOrg=personalEntry?null:selectedScope;
+ async function readThread(id){
+   if(!pinnedEntry)return parseChatDetailResponse(await getConversation(id),id);
+   if(scopeBlocked)throw new Error("Nie potwierdzono dostępu do spółki.");
+   return parseScopedChatDetail(await getScopedChatThread(historyKind,historyOrg,id),id,historyKind,historyOrg);
+ }
  async function loadConversations(){
-   if(pinnedEntry){setLoadingConversations(false);return;}
+   if(scopeBlocked){setConversations([]);setLoadingConversations(false);return;}
+   setLoadingConversations(true);
    try{
-     const result=parseChatListResponse(await getConversations());
+     const response=pinnedEntry
+       ?assertChatScope(await getScopedChatHistory(historyKind,historyOrg),historyKind,historyOrg)
+       :await getConversations();
+     const result=parseChatListResponse(response);
+     setHistoryLimited(pinnedEntry&&response.limited===true);
      setConversations(result);
      setConversationsError(false);
    }catch(err){
      setConversationsError(true);
+     setConversations([]);
+     setHistoryLimited(false);
      setError(err?.message||"Nie udało się pobrać listy rozmów.");
    }finally{
      setLoadingConversations(false);
@@ -295,19 +311,19 @@ function ChatWorkspace({requestedCompany,personalEntry}){
    setSidebarOpen(false);
  }
  async function openConversation(id){
-   if(pinnedEntry||scopeBlocked||loadingRef.current||loadingConversation||id===activeConversationId)return;
+   if(scopeBlocked||loadingRef.current||loadingConversation||id===activeConversationId)return;
    cancelListening();
    window.speechSynthesis?.cancel();
    setLoadingConversation(true);
    setError("");
    try{
-     const result=parseChatDetailResponse(await getConversation(id),id);
+     const result=await readThread(id);
      const lastScope=result.messages.findLast(item=>item.role==="user")?.metadata?.organizationId;
      setActiveConversationId(result.id);
      setAttachment(null);
      setReportStatus("");
      setSharedId(false);
-     setOrganizationId(lastScope||"");
+     if(!pinnedEntry)setOrganizationId(lastScope||"");
      setMessages(result.messages?.length?result.messages.map(m=>({
        id:m.id,role:m.role,content:m.content,pending:Boolean(m.metadata?.pending),
        restricted:Boolean(m.metadata?.restricted), organizationId:m.metadata?.organizationId
@@ -319,7 +335,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
  async function archiveConversation(event,id){
    event?.preventDefault?.();
    event?.stopPropagation?.();
-   if(!window.confirm("Archiwizować tę rozmowę?"))return;
+   if(pinnedEntry||!window.confirm("Archiwizować tę rozmowę?"))return;
    setError("");
    try{
      parseChatArchiveResponse(await deleteConversation(id));
@@ -408,7 +424,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
  }
  async function send(textInput){
    const text=typeof textInput==="string"?textInput.trim():message.trim();
-   if(scopeBlocked||(!text&&!attachment)||loadingRef.current||loadingConversation)return;
+   if(scopeBlocked||(personalEntry&&attachment)||(!text&&!attachment)||loadingRef.current||loadingConversation)return;
    loadingRef.current=true;
    setLoading(true);
    setError("");
@@ -425,9 +441,13 @@ function ChatWorkspace({requestedCompany,personalEntry}){
        pendingRequestRef.current={fingerprint,id};
      }
      const requestId=pendingRequestRef.current.id;
-     const result=attachment
-       ?parseChatSendResponse(await sendChatAttachment(attachment,text,activeConversationId,selectedScope))
-       :parseChatSendResponse(await sendChatMessage(text,activeConversationId,selectedScope,requestId));
+     const result=personalEntry
+       ?parseChatSendResponse(await sendPersonalChatMessage(text,activeConversationId,requestId))
+       :attachment
+         ?parseChatSendResponse(await sendChatAttachment(attachment,text,activeConversationId,selectedScope))
+         :parseChatSendResponse(await sendChatMessage(text,activeConversationId,selectedScope,requestId));
+     if(personalEntry&&(result.message.metadata?.workspaceScope!=="personal"||result.message.metadata?.organizationId!=null))
+       throw new Error("Serwer nie potwierdził osobistego zakresu wiadomości.");
      setAttachment(null);
      pendingRequestRef.current=null;
      setActiveConversationId(result.conversationId);
@@ -492,22 +512,23 @@ function ChatWorkspace({requestedCompany,personalEntry}){
      </div>
      <div className="max-h-[38vh] min-h-0 flex-1 space-y-1 overflow-y-auto p-3 lg:max-h-[calc(100dvh-300px)] lg:min-h-[400px]">
       {loadingConversations&&<p className="flex items-center gap-2 p-3 text-xs text-slate-400"><LoaderCircle size={16} className="animate-spin"/> Ładowanie rozmów…</p>}
-      {pinnedEntry&&<p className="p-3 text-xs leading-5 text-slate-400">Historia nie jest wczytywana w tym widoku. W zwykłym widoku rozmów nadal jest dostępna.</p>}
+      {pinnedEntry&&<p className="p-3 text-xs leading-5 text-slate-400">Tutaj pokazujemy tylko rozmowy z potwierdzonym zakresem. Starsze wątki bez zakresu nie są usuwane.</p>}
+      {historyLimited&&<p role="status" className="px-3 text-xs text-slate-400">Lista obejmuje najnowsze wątki. Bardzo długie rozmowy nie są tu wyświetlane.</p>}
       {!loadingConversations&&conversationsError&&<p role="alert" className="p-3 text-xs text-rose-300">Lista rozmów jest obecnie niedostępna.</p>}
-      {!loadingConversations&&!conversationsError&&conversations.length===0&&<p className="p-3 text-sm text-slate-400">Brak zapisanych rozmów. Zacznij od nowej wiadomości.</p>}
+      {!scopeBlocked&&!loadingConversations&&!conversationsError&&conversations.length===0&&<p className="p-3 text-sm text-slate-400">Brak zapisanych rozmów. Zacznij od nowej wiadomości.</p>}
       {conversations.map(c=><div key={c.id} className={"group flex min-w-0 items-center rounded-xl border "+(c.id===activeConversationId?"border-violet-400/30 bg-violet-500/15":"border-transparent hover:border-white/10 hover:bg-white/[.045]")}>
        <button type="button" onClick={()=>openConversation(c.id)} disabled={busy}
         className="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-3 text-left disabled:opacity-60">
         <MessageSquare size={16} className={c.id===activeConversationId?"shrink-0 text-violet-300":"shrink-0 text-slate-500"}/>
         <span className="min-w-0 flex-1">
          <span className="block truncate text-sm font-semibold text-slate-200">{c.title||"Nowa rozmowa"}</span>
-         <span className="mt-1 block text-[11px] text-slate-500">{c._count?.messages||0} wiadomości</span>
+         {!pinnedEntry&&<span className="mt-1 block text-[11px] text-slate-500">{c._count?.messages||0} wiadomości</span>}
         </span>
        </button>
-       <button type="button" onClick={event=>archiveConversation(event,c.id)} title="Archiwizuj rozmowę" aria-label={"Archiwizuj "+(c.title||"rozmowę")}
+       {!pinnedEntry&&<button type="button" onClick={event=>archiveConversation(event,c.id)} title="Archiwizuj rozmowę" aria-label={"Archiwizuj "+(c.title||"rozmowę")}
         className="mr-1 rounded-lg p-2 text-slate-500 hover:bg-rose-500/15 hover:text-rose-300">
         <Trash2 size={15}/>
-       </button>
+       </button>}
       </div>)}
      </div>
      <div className="hidden border-t border-white/10 p-4 text-xs leading-5 text-slate-400 lg:block">
@@ -527,18 +548,18 @@ function ChatWorkspace({requestedCompany,personalEntry}){
       </div>
       {explicitCompany&&<div className="min-w-0 max-w-full rounded-xl border border-sky-300/30 bg-sky-400/10 px-3 py-2 text-xs text-sky-100">
        <p role={scopeBlocked&&companiesReady?"alert":"status"} className="break-words font-semibold">{activeCompany?"Zakres firmy: "+(activeCompany.displayName||activeCompany.name):companiesReady?"Nie potwierdzono dostępu do wybranej firmy. Wysyłanie jest wyłączone.":"Sprawdzam dostęp do wybranej firmy…"}</p>
-       <Link href="/chat" className="mt-1 inline-block underline">Otwórz zwykły widok rozmów</Link>
+       <Link href="/chat" className="mt-1 inline-block underline">Przejdź do widoku wszystkich rozmów</Link>
       </div>}
-      {personalEntry&&<div className="min-w-0 max-w-full rounded-xl border border-sky-300/30 bg-sky-400/10 px-3 py-2 text-xs text-sky-100"><p role="status" className="font-semibold">Zakres osobisty</p><Link href="/chat" className="mt-1 inline-block underline">Otwórz zwykły widok rozmów</Link></div>}
+      {personalEntry&&<div className="min-w-0 max-w-full rounded-xl border border-sky-300/30 bg-sky-400/10 px-3 py-2 text-xs text-sky-100"><p role="status" className="font-semibold">Zakres osobisty</p><Link href="/chat" className="mt-1 inline-block underline">Przejdź do widoku wszystkich rozmów</Link></div>}
       {!pinnedEntry&&organizations.length>0&&<label className="flex items-center gap-2 text-xs text-slate-300">
        Zakres
        <select value={selectedScope} onChange={event=>setOrganizationId(event.target.value)}
         disabled={busy||listening} className="max-w-48 rounded-xl border border-white/15 bg-[#18243f] px-2 py-2 text-slate-100">
-        <option value="">Osobisty</option>
+        <option value="">Widok ogólny</option>
         {organizations.map(org=><option key={org.id} value={org.id}>{org.displayName||org.name}</option>)}
        </select>
       </label>}
-      {activeConversationId&&<button type="button" onClick={()=>setSharedId(value=>!value)}
+      {!personalEntry&&activeConversationId&&<button type="button" onClick={()=>setSharedId(value=>!value)}
        className="text-xs text-violet-200">Wątek na Telegramie</button>}
       <Link href="/agents" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-violet-300/20 bg-violet-400/10 px-3 text-xs font-semibold text-violet-200 hover:bg-violet-400/15">
        <Bot size={15}/> Wszyscy agenci <ChevronRight size={13}/>
@@ -567,7 +588,7 @@ function ChatWorkspace({requestedCompany,personalEntry}){
          </span>
          <div className={"max-w-[min(95%,850px)] min-w-0 break-words whitespace-pre-wrap rounded-2xl border px-4 py-3 text-sm leading-7 sm:px-5 "+(item.role==="user"?"border-blue-400/20 bg-[#244b9e] text-white":"border-white/10 bg-[#18243f] text-slate-100")}>
           {item.content}
-          {activeConversationId&&item.role==="assistant"&&item.id&&!item.pending&&!item.restricted&&
+          {!personalEntry&&activeConversationId&&item.role==="assistant"&&item.id&&!item.pending&&!item.restricted&&
            <div className="mt-2 flex flex-wrap gap-3 text-xs text-violet-200">
             <button type="button" onClick={()=>reportAction(item,false)}>Pobierz raport</button>
             {!item.organizationId&&<button type="button" onClick={()=>reportAction(item,true)}>Wyślij na Telegram</button>}
@@ -605,12 +626,12 @@ function ChatWorkspace({requestedCompany,personalEntry}){
       {messages.some(item=>item.pending&&(item.organizationId||"")===selectedScope)&&
        <button type="button" disabled={busy||listening||scopeBlocked||Boolean(attachment)} onClick={()=>send("Status")}
         className="mb-2 text-xs text-violet-200">Sprawdź lub wznów zlecenie</button>}
-      <label className="mb-2 block text-xs text-slate-300">
+      {!personalEntry&&<label className="mb-2 block text-xs text-slate-300">
        Załącz PDF, DOCX, XLSX lub zdjęcie (do 4 MB)
        <input type="file" accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg" disabled={busy||listening||scopeBlocked}
         onChange={event=>{setAttachment(event.target.files?.[0]||null);event.target.value="";}}
         className="ml-2 max-w-full"/>
-      </label>
+      </label>}
       {attachment&&<button type="button" onClick={()=>setAttachment(null)} className="mb-2 text-xs text-violet-200">
        Usuń załącznik {attachment.name}
       </button>}

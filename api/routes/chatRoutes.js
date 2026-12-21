@@ -4,6 +4,7 @@ const verifyToken = require("../middleware/verifyToken");
 const ChatController = require("../controllers/ChatController");
 const multer = require("multer");
 const chat = require("../services/ChatService");
+const { parseScope } = require("../services/ScopedChatHistory");
 const { extractAttachment, MAX_FILE } = require("../services/ChatAttachmentService");
 const reports = require("../services/ChatReportService");
 const { VoiceTranscriptionService } = require("../services/VoiceTranscriptionService");
@@ -130,6 +131,30 @@ router.post("/:id/telegram-report/:approvalId", verifyToken, async (req, res, ne
     if (!sent) return res.status(409).json({ success: false, error: "Zgoda wygasła albo raport się zmienił." });
     return res.json({ success: true });
   } catch (error) { next(error); }
+});
+
+router.post("/personal", verifyToken, (req, res) => controller.chat(req, res, { explicitPersonal: true }));
+
+// Scoped history never falls back to the legacy aggregate history.
+router.get(["/history/:scope", "/history/:scope/:id"], verifyToken, async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const scope = parseScope(req.params.scope, req.query.organizationId);
+    if (!req.params.id) {
+      const result = await chat.listScopedConversations(req.user.id, scope);
+      return res.json({ success: true, ...result });
+    }
+    const conversation = await chat.getConversation(req.user.id, req.params.id, "WEB", scope);
+    if (!conversation) return res.status(404).json({ success: false, error: "Rozmowa jest niedostępna w tym zakresie." });
+    return res.json({ success: true, scope, conversation });
+  } catch (error) {
+    if (error?.status === 400 || error?.status === 403) {
+      return res.status(error.status).json({ success: false, error: error.status === 403
+        ? "Brak dostępu do tej spółki." : "Wybierz prawidłowy zakres rozmów." });
+    }
+    console.error("[ScopedChatHistory]", error?.name || "Error");
+    return res.status(500).json({ success: false, error: "Historia rozmów jest niedostępna." });
+  }
 });
 
 router.get(

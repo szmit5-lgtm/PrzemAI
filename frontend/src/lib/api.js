@@ -783,3 +783,24 @@ export function setWhatsAppRoutineReplies(organizationId, contactWaId, enabled, 
         body: JSON.stringify({ contactWaId, enabled, ...(enabled && conversationId && { conversationId }) })
     });
 }
+
+const scopedChatPath = (kind, organizationId, id) =>
+    "/api/chat/history/" + encodeURIComponent(kind) +
+    (id ? "/" + encodeURIComponent(id) : "") +
+    (organizationId ? "?organizationId=" + encodeURIComponent(organizationId) : "");
+
+export function getScopedChatHistory(kind, organizationId) {
+    return request(scopedChatPath(kind, organizationId), { cache: "no-store" });
+}
+
+export function getScopedChatThread(kind, organizationId, id) {
+    return request(scopedChatPath(kind, organizationId, id), { cache: "no-store" });
+}
+
+export function sendPersonalChatMessage(message, conversationId, requestId) {
+    return request("/api/chat/personal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message, conversationId, requestId })
+    });
+}
