@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import Link from "next/link";
 import Navbar from "../components/Navbar";
 import UserMenu from "../components/UserMenu";
 
@@ -714,7 +715,7 @@ export default function SettingsPage() {
 
                                     <p className="text-sm text-slate-400">
 
-                                        Zewnętrzne usługi i klucze API.
+                                        Wybierz, co chcesz skonfigurować. Konta firmowe konfiguruj we właściwej spółce.
 
                                     </p>
 
@@ -722,29 +723,34 @@ export default function SettingsPage() {
 
                             </div>
 
-                            <div className="mt-6 grid gap-3 md:grid-cols-2">
+                            <h3 className="mt-6 text-sm font-bold text-slate-100">Dostępne ekrany</h3>
 
-                                <IntegrationRow
-                                    name="OpenAI"
-                                    status="Aktywne"
-                                />
+                            <div className="mt-2 grid gap-3 md:grid-cols-2">
 
-                                <IntegrationRow
-                                    name="Microsoft 365"
-                                    status="Nie skonfigurowano"
-                                />
+                                <IntegrationRow name="KSeF, bank i WhatsApp"
+                                    description="Otwórz właściwą spółkę, aby przejść do jej finansów i komunikacji."
+                                    href="/company/setup" action="Wybierz spółkę"/>
 
-                                <IntegrationRow
-                                    name="Google"
-                                    status="Nie skonfigurowano"
-                                />
-
-                                <IntegrationRow
-                                    name="Teams"
-                                    status="Nie skonfigurowano"
-                                />
+                                <IntegrationRow name="Telegram"
+                                    description="Otwórz panel agenta Telegram."
+                                    href="/agents/telegram" action="Otwórz panel Telegram"/>
 
                             </div>
+
+                            <details className="mt-6 rounded-xl border border-slate-600 px-4 py-3">
+
+                                <summary className="cursor-pointer rounded text-sm font-bold text-slate-100 focus-visible:outline-2 focus-visible:outline-sky-300">Pozostałe połączenia</summary>
+
+                                <p className="mt-3 text-sm text-slate-300">Ta lista nie jest testem połączeń i nie zmienia konfiguracji.</p>
+
+                                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                                    <IntegrationRow name="HOME.PL" description="Skrzynki firmowe. Konfiguracja odczytu poza tym ekranem."/>
+                                    <IntegrationRow name="Dokumentacja budowy" description="PlanRadar i Autodesk. Brak podłączenia przez ten ekran."/>
+                                    <IntegrationRow name="Google i Microsoft 365 / Teams" description="Brak podłączenia przez ten ekran."/>
+                                    <IntegrationRow name="OpenAI" description="Ten ekran nie potwierdza dostępności płatnego czatu."/>
+                                </div>
+
+                            </details>
 
                         </section>
 
@@ -863,38 +869,15 @@ function SettingToggle({
 
 }
 
-function IntegrationRow({
-    name,
-    status
-}) {
-
-    const active =
-        status === "Aktywne";
-
+function IntegrationRow({name, description, href, action}) {
     return (
-
-        <div className="flex items-center justify-between rounded-xl border p-4">
-
-            <span className="font-medium">
-
-                {name}
-
-            </span>
-
-            <span
-                className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    active
-                        ? "bg-green-100 text-emerald-200"
-                        : "bg-[#080e20] text-slate-400"
-                }`}
-            >
-
-                {status}
-
-            </span>
-
+        <div className="min-w-0 rounded-xl border border-slate-600 p-4">
+            <h4 className="font-semibold text-slate-100">{name}</h4>
+            <p className="mt-1 text-sm text-slate-300">{description}</p>
+            {href && <Link href={href} prefetch={false}
+                className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-slate-500 px-3 text-sm font-semibold text-sky-100 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-sky-300">
+                {action}
+            </Link>}
         </div>
-
     );
-
 }
