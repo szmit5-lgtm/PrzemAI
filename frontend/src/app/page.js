@@ -75,6 +75,42 @@ function SmallLink({href,title,icon:Icon}) {
   <ChevronRight size={14} className="ml-auto shrink-0 text-slate-500"/>
  </Link>;
 }
+function DashboardModeSwitch({simpleMode,switchMode}) {
+ return <div role="group" aria-label="Tryb pulpitu" className="flex shrink-0 rounded-xl border border-slate-500 p-1 text-xs">
+  <button type="button" aria-pressed={simpleMode} onClick={()=>switchMode(true)} className={"min-h-10 rounded-lg px-3 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200 "+(simpleMode?"bg-blue-700 text-white":"text-slate-200 hover:bg-white/10")}>Uproszczony</button>
+  <button type="button" aria-pressed={!simpleMode} onClick={()=>switchMode(false)} className={"min-h-10 rounded-lg px-3 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200 "+(!simpleMode?"bg-blue-700 text-white":"text-slate-200 hover:bg-white/10")}>Pełny</button>
+ </div>;
+}
+function SimpleCompanyNavigation({organization}) {
+ const base="/company/"+encodeURIComponent(organization.id);
+ const financeAllowed=["OWNER","ADMIN"].includes(organization.role);
+ const item="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-slate-600 bg-[#14223d] px-3 py-2 text-sm font-semibold text-slate-100 hover:bg-[#24466e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200";
+ const submenu="mt-2 grid gap-2";
+ return <nav aria-label="Nawigacja uproszczona" className="mt-3 grid grid-cols-2 items-start gap-2 sm:grid-cols-3 lg:grid-cols-6">
+  <a href="#dashboard-assistant-heading" className={item}><CalendarDays size={18} aria-hidden="true"/>Dzisiaj</a>
+  <Link href={"/chat?firma="+encodeURIComponent(organization.id)} prefetch={false} className={item}><MessageSquareText size={18} aria-hidden="true"/>Asystent</Link>
+  <Link href={base+"/investments"} prefetch={false} className={item}><FolderKanban size={18} aria-hidden="true"/>Projekty</Link>
+  {financeAllowed&&<Link href={base+"/finance"} prefetch={false} className={item}><Wallet size={18} aria-hidden="true"/>Finanse</Link>}
+  <details className="min-w-0">
+   <summary className={item+" cursor-pointer list-none"}><MessageCircle size={18} aria-hidden="true"/><span>Komunikacja</span></summary>
+   <div className={submenu}>
+    {organization.role==="OWNER"&&<Link href={base+"#company-today-whatsapp"} prefetch={false} className={item}>WhatsApp firmowy · podgląd</Link>}
+    <Link href="/agents/telegram" prefetch={false} className={item}>Połącz Telegram z kontem</Link>
+   </div>
+  </details>
+  <details className="min-w-0">
+   <summary className={item+" cursor-pointer list-none"}><Plus size={18} aria-hidden="true"/>Więcej</summary>
+   <div className={submenu}>
+    <Link href={base} prefetch={false} className={item}>Panel firmy i zespół</Link>
+    {financeAllowed&&<Link href={base+"/bank"} prefetch={false} className={item}>Bank firmy</Link>}
+    <Link href={base+"/documents"} prefetch={false} className={item}>Dokumenty spółki</Link>
+    <Link href="/company/setup" prefetch={false} className={item}>Zarządzaj spółkami</Link>
+    <Link href="/settings" prefetch={false} className={item}>Ustawienia konta</Link>
+   </div>
+  </details>
+ </nav>;
+}
+
 export default function HomePage() {
  const [data,setData]=useState(null);
  const [organizationRows,setOrganizations]=useState(null);
@@ -85,7 +121,7 @@ export default function HomePage() {
  const [errors,setErrors]=useState(0);
  const [refresh,setRefresh]=useState(0);
  const [companySearch,setCompanySearch]=useState("");
- const [simpleMode,setSimpleMode]=useState(false);
+ const [simpleMode,setSimpleMode]=useState(true);
  const [primaryCompany,setPrimaryCompany]=useState("");
  const [scopeReady,setScopeReady]=useState(false);
  const selectedOrg=organizations.find(o=>o.id===primaryCompany);
@@ -94,7 +130,7 @@ export default function HomePage() {
  const [companyFinanceError,setCompanyFinanceError]=useState("");
  const [companyReportState,setCompanyReport]=useState(null);
  useEffect(()=>{try{setPrimaryCompany(window.localStorage.getItem("przemai-primary-organization")||"");}catch{}finally{setScopeReady(true);}},[]);
- useEffect(()=>{try{setSimpleMode(window.localStorage.getItem("przemai-dashboard-mode")==="simple");}catch{}},[]);
+ useEffect(()=>{try{setSimpleMode(window.localStorage.getItem("przemai-dashboard-mode")!=="full");}catch{}},[]);
  const switchMode=mode=>{setSimpleMode(mode);try{window.localStorage.setItem("przemai-dashboard-mode",mode?"simple":"full");}catch{}};
  useEffect(()=>{
   let active=true;
@@ -107,6 +143,7 @@ export default function HomePage() {
  },[refresh]);
  useEffect(()=>{
   if(!scopedId){setData(null);setErrors(0);setLoading(false);return;}
+  if(simpleMode){setData(null);setErrors(0);setLoading(false);return;}
   let alive=true;
   setLoading(true);
   Promise.allSettled([getExecutiveDashboard(),getAgents()]).then(results=>{
@@ -118,7 +155,7 @@ export default function HomePage() {
    });
   }).finally(()=>{if(alive)setLoading(false);});
   return()=>{alive=false;};
- },[scopedId,refresh]);
+ },[scopedId,refresh,simpleMode]);
  useEffect(()=>{
   if(!scopedId){setCompanyFinance(null);setCompanyReport(null);setCompanyFinanceError("");return;}
   let active=true;setCompanyFinance(null);setCompanyReport(null);setCompanyFinanceError("");
@@ -170,13 +207,25 @@ export default function HomePage() {
  if(!scopedId)return <main className="min-h-screen bg-[#080e20] p-4 text-slate-100 sm:p-8">
   <div className="mx-auto max-w-4xl space-y-4">
    <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-600 bg-[#14223d] p-4">
-    <strong>PrzemAI · Konto osobiste</strong><UserMenu showTasks={false} selectedCompany="" onSelectCompany={selectPrimaryCompany}/>
+    <strong>PrzemAI · Konto osobiste</strong>
+    <div className="flex min-w-0 flex-wrap items-center gap-3">
+     <DashboardModeSwitch simpleMode={simpleMode} switchMode={switchMode}/>
+     <UserMenu showTasks={false} selectedCompany="" onSelectCompany={selectPrimaryCompany}/>
+    </div>
    </header>
    <section aria-labelledby="personal-title" className="rounded-3xl border border-slate-600 bg-[#14223d] p-6">
     <h1 id="personal-title" className="text-2xl font-bold sm:text-3xl">Co chcesz dziś załatwić?</h1>
     <p className="mt-2 text-sm text-slate-200">Jesteś w przestrzeni osobistej. Inwestycje, rachunki i faktury znajdziesz po wybraniu spółki.</p>
     <Link href="/chat?zakres=osobisty" prefetch={false} className="mt-4 inline-flex min-h-12 items-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white"><MessageSquareText size={18}/> Otwórz rozmowę osobistą</Link>
    </section>
+   {!simpleMode&&<section aria-label="Funkcje osobiste" className="rounded-2xl border border-slate-600 bg-[#14223d] p-4">
+    <h2 className="text-base font-bold">Funkcje osobiste</h2>
+    <p className="mt-1 text-sm text-slate-300">Pełny widok osobisty nie wyświetla danych spółek. Wybierz firmę, aby otworzyć jej projekty i finanse.</p>
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+     <SmallLink href="/document" title="Dokumenty osobiste" icon={FileText}/>
+     <SmallLink href="/settings" title="Ustawienia konta" icon={ShieldCheck}/>
+    </div>
+   </section>}
    <section aria-label="Przejdź do spółki" className="rounded-2xl border border-slate-600 bg-[#14223d] p-4">
     <h2 className="text-base font-bold">Przejdź do spółki</h2>
     <div className="mt-3 flex flex-wrap gap-2">
@@ -189,8 +238,8 @@ export default function HomePage() {
   </div>
  </main>;
  return <main className="min-h-screen min-w-0 overflow-x-clip bg-[#080e20] text-slate-100">
-  <div className="mx-auto grid min-h-screen max-w-[2200px] min-w-0 lg:grid-cols-[205px_minmax(0,1fr)]">
-   <aside className="hidden min-w-0 border-r border-violet-300/10 bg-gradient-to-b from-[#11152e] to-[#080e20] px-3 py-5 lg:flex lg:flex-col">
+  <div className={"mx-auto grid min-h-screen min-w-0 "+(simpleMode?"max-w-[1500px]":"max-w-[2200px] lg:grid-cols-[205px_minmax(0,1fr)]")}>
+   {!simpleMode&&<aside className="hidden min-w-0 border-r border-violet-300/10 bg-gradient-to-b from-[#11152e] to-[#080e20] px-3 py-5 lg:flex lg:flex-col">
     <Link href="/" className="flex items-center gap-3 px-3 py-2 text-xl font-black tracking-tight">
      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500 to-violet-700"><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><path d="M9 9h16a10 10 0 0 1 0 20h-8v7H9V21h16a3 3 0 0 0 0-6H9Z" fill="white"/><path d="M9 9l8 6v6H9Z" fill="#c4b5fd"/></svg></span>
      <span>Przem<span className="text-violet-300">AI</span><span className="ml-1 text-sm text-violet-400">2.0</span><span className="block text-[10px] font-medium text-slate-400">Asystent biznesowy AI</span></span>
@@ -214,7 +263,7 @@ export default function HomePage() {
      <div className="flex items-center gap-2 text-sm font-bold"><ShieldCheck size={17} className="text-emerald-300"/> PrzemAI</div>
      <p className="mt-2 text-xs leading-5 text-slate-300">Dane i uprawnienia są przypisane do konta. Bank wymaga osobnej integracji.</p>
     </div>
-   </aside>
+   </aside>}
    <div className="min-w-0 px-3 pb-9 pt-4 sm:px-6 lg:px-7 2xl:px-5">
     <header className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-600 bg-[#14223d] px-4 py-3 text-slate-50 shadow-sm sm:px-5">
      <div className="flex min-w-0 items-center gap-3">
@@ -225,14 +274,11 @@ export default function HomePage() {
       </div>
      </div>
      <div className="flex flex-wrap items-center gap-3">
-      <div role="group" aria-label="Tryb pulpitu" className="flex rounded-xl border border-slate-600 p-1 text-xs">
-       <button type="button" aria-pressed={simpleMode} onClick={()=>switchMode(true)} className={"rounded-lg px-3 py-2 "+(simpleMode?"bg-blue-700 text-white":"text-slate-200")}>Uproszczony</button>
-       <button type="button" aria-pressed={!simpleMode} onClick={()=>switchMode(false)} className={"rounded-lg px-3 py-2 "+(!simpleMode?"bg-blue-700 text-white":"text-slate-200")}>Pełny</button>
-      </div>
-      <UserMenu selectedCompany={scopedId} onSelectCompany={selectPrimaryCompany}/>
+      <DashboardModeSwitch simpleMode={simpleMode} switchMode={switchMode}/>
+      <UserMenu showTasks={!simpleMode} selectedCompany={scopedId} onSelectCompany={selectPrimaryCompany}/>
      </div>
     </header>
-    <div className="lg:hidden"><Navbar organizationId={["OWNER","ADMIN"].includes(selectedOrg?.role) ? selectedOrg.id : null}/></div>
+    {simpleMode?<SimpleCompanyNavigation organization={selectedOrg}/>:<div className="lg:hidden"><Navbar organizationId={["OWNER","ADMIN"].includes(selectedOrg?.role) ? selectedOrg.id : null}/></div>}
     <section aria-labelledby="dashboard-assistant-heading"
      className="relative isolate mt-3 grid min-w-0 gap-5 overflow-hidden rounded-3xl border border-slate-600 bg-[#14223d] px-5 py-7 text-slate-50 shadow-sm sm:px-8 sm:py-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)]">
      <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-32 -z-10 h-80 w-80 rounded-full bg-sky-500/15 blur-3xl"/>
@@ -259,7 +305,7 @@ export default function HomePage() {
     </section>
     <div className={"mt-4 grid min-w-0 gap-4 "+(!simpleMode?"xl:grid-cols-[minmax(0,1fr)_minmax(240px,280px)]":"")}>
     <div className="min-w-0">
-    <section aria-label="Wybór spółki" className="rounded-3xl border border-slate-600 bg-[#14223d] p-4 text-slate-50 shadow-sm sm:p-5">
+    {!simpleMode&&<section aria-label="Wybór spółki" className="rounded-3xl border border-slate-600 bg-[#14223d] p-4 text-slate-50 shadow-sm sm:p-5">
      <div className="flex flex-wrap items-center gap-2">
       <span className="mr-1 text-sm font-bold text-sky-100">Spółka:</span>
       <button type="button" aria-pressed={!primaryCompany} onClick={()=>selectPrimaryCompany("")} className={"min-h-11 rounded-xl px-3 text-xs font-semibold "+(!primaryCompany?"bg-violet-600 text-white":"bg-[#1e3252] text-slate-200")}>Konto osobiste</button>
@@ -292,7 +338,7 @@ export default function HomePage() {
        </div>}
       <p className="mt-3 text-xs text-slate-300">Suma zaimportowanych faktur, nie przychód kasowy. Ostatnia aktywność agenta: {companyFinance?.sync?.lastRunAt?new Date(companyFinance.sync.lastRunAt).toLocaleString("pl-PL"):"brak danych"}.</p>
      </details>}
-    </section>
+    </section>}
     <CompanyBankSnapshot key={selectedOrg?.id||"unselected"} company={selectedOrg||null} refreshKey={refresh}/>
     {errors>0&&<div role="status" className="mt-4 flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/5 p-3 text-sm text-amber-200">
       <AlertCircle size={18} className="mt-0.5 shrink-0"/>Nie wszystkie moduły odpowiedziały. Brakujących wartości nie zastępujemy przykładowymi danymi.
@@ -301,7 +347,7 @@ export default function HomePage() {
      <Metric label="Faktury z KSeF" value={companyFinance?.count??"—"} icon={FileText} accent="blue" foot="Dokumenty pobrane dla bieżącego konta"/>
      <Metric label="Faktury zakupowe PLN" value={money(companyFinance?.amounts?.find(a=>a.currency==="PLN"&&a.direction==="INCOMING")?.gross)} icon={Wallet} accent="orange" foot="Łączna wartość brutto faktur, nie płatności"/>
      <Metric label="Faktury sprzedażowe PLN" value={money(companyFinance?.amounts?.find(a=>a.currency==="PLN"&&a.direction==="OUTGOING")?.gross)} icon={BarChart3} accent="green" foot="Łączna wartość brutto faktur, nie wpływy bankowe"/>
-     <Metric label="Włączeni agenci" value={ready?enabled+" / "+agents.length:"…"} icon={Bot} accent="purple" foot="Financial Agent i agenci zleceń"/>
+     {!simpleMode&&<Metric label="Włączeni agenci" value={ready?enabled+" / "+agents.length:"…"} icon={Bot} accent="purple" foot="Financial Agent i agenci zleceń"/>}
     </section>
     <div className={"mt-3 grid min-w-0 gap-3 "+(simpleMode?"":"xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]")}>
      <Panel className="p-4 sm:p-5">
@@ -347,18 +393,18 @@ export default function HomePage() {
     {!simpleMode&&<>
      <Panel className="mt-3 p-3"><SectionTitle href="/agents" link="Zarządzaj agentami">Agenci AI · aktywność</SectionTitle><p className="mt-1 text-xs text-slate-400">Status agentów konta · {enabled} / {agents.length} włączonych</p><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-6">{agents.map(a=><AgentTile key={a.id} agent={a}/>)}{agents.length===0&&<p className="col-span-full py-3 text-sm text-slate-400">{loading?"Pobieranie statusów…":"Brak agentów na koncie."}</p>}</div></Panel>
     </>}
-    {<section aria-label="Szybki dostęp" className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+    {!simpleMode&&<section aria-label="Szybki dostęp" className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
      <SmallLink href="/chat" title="Porozmawiaj z asystentem" icon={MessageSquareText}/>
      <SmallLink href="/agents" title="Agenci AI" icon={Bot}/>
      <SmallLink href="/finance" title="Finanse i KSeF" icon={Wallet}/>
      <SmallLink href="/finance/projects" title="Projekty" icon={FolderKanban}/>
      <SmallLink href="/agents/sales" title="Agent sprzedażowy" icon={Handshake}/>
     </section>}
-    <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-[#111c35] px-4 py-3 text-xs leading-5 text-slate-400">
+    {!simpleMode&&<div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-[#111c35] px-4 py-3 text-xs leading-5 text-slate-400">
      <Landmark size={17} className="shrink-0 text-slate-300"/>
      <strong className="text-slate-200">Rachunki bankowe:</strong> potwierdzone salda z zaimportowanych wyciągów firmy znajdziesz w panelu bankowym. To nie jest podgląd banku na żywo.
      <Link href="/finance" className="ml-auto font-semibold text-violet-300">Finanse <ArrowUpRight size={12} className="inline"/></Link>
-    </div>
+    </div>}
     {!simpleMode&&<div className="mt-3 grid min-w-0 gap-3">
      <Panel className="p-4 sm:p-5">
       <SectionTitle href="/finance" link="Otwórz KSeF">KSeF i działania</SectionTitle>
