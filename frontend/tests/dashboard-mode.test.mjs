@@ -11,17 +11,34 @@ test("dashboard exposes accessible simple/full switch", () => {
   assert.match(page, /switchMode\(false\)/);
 });
 
-test("simplified dashboard preserves quick access to agents and financial data", () => {
-  for (const route of ["/chat", "/agents", "/finance", "/finance/projects", "/agents/sales"]) {
-    assert.ok(page.includes('href="'+route+'"'), route);
+test("simplified dashboard has six primary categories and company-safe navigation", () => {
+  const simpleNav = page.slice(page.indexOf("function SimpleCompanyNavigation"), page.indexOf("export default function HomePage"));
+  assert.match(simpleNav, /aria-label="Nawigacja uproszczona"/);
+  for (const label of ["Dzisiaj", "Asystent", "Projekty", "Finanse", "Komunikacja", "Więcej"]) {
+    assert.ok(simpleNav.includes(label), label);
   }
-  assert.match(page, /\{<section aria-label="Szybki dostęp"/);
-  const quickAccess = page.match(/<section aria-label="Szybki dostęp"[\s\S]*?<\/section>/)?.[0];
-  assert.ok(quickAccess);
-  for (const route of ["/chat", "/agents", "/finance", "/finance/projects", "/agents/sales"]) {
-    assert.ok(quickAccess.includes('href="'+route+'"'), route);
-  }
+  assert.equal((simpleNav.match(/<summary /g) || []).length, 2);
+  assert.match(simpleNav,/href=\{base\+"\/finance"\}/);
+  assert.match(simpleNav,/href=\{base\+"\/investments"\}/);
+  assert.match(simpleNav,/href=\{"\/chat\?firma="\+encodeURIComponent\(organization.id\)\}/);
+  assert.match(simpleNav,/organization.role==="OWNER"/);
+  assert.doesNotMatch(simpleNav,/href="\/(finance|chat)(?:["/]|$)/);
+  assert.match(page, /simpleMode\?<SimpleCompanyNavigation organization=\{selectedOrg\}/);
+  assert.match(page, /!simpleMode&&<section aria-label="Szybki dostęp"/);
+  assert.match(page, /if\(simpleMode\)\{setData\(null\);setErrors\(0\);setLoading\(false\);return;\}/);
   assert.match(page, /przemai-dashboard-mode/);
+});
+
+test("personal account has the same persistent mode switch without mounting company data", () => {
+  const personal = page.slice(page.indexOf("if(!scopedId)return <main"), page.indexOf(' return <main className="min-h-screen min-w-0 overflow-x-clip'));
+  assert.match(personal, /<DashboardModeSwitch simpleMode=\{simpleMode\} switchMode=\{switchMode\}/);
+  assert.match(personal, /!simpleMode&&<section aria-label="Funkcje osobiste"/);
+  assert.match(personal, /href="\/document" title="Dokumenty osobiste"/);
+  assert.match(personal, /href="\/settings" title="Ustawienia konta"/);
+  assert.match(page, /useState\(true\)/);
+  assert.match(page, /getItem\("przemai-dashboard-mode"\)!=="full"/);
+  assert.doesNotMatch(personal, /<SimpleCompanyNavigation|<CompanyBankSnapshot|<Navbar|<Metric/);
+  assert.equal((page.match(/<DashboardModeSwitch simpleMode=/g) || []).length, 2);
 });
 
 test("company chooser links only to organizations returned for the account", () => {
