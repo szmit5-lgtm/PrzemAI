@@ -41,6 +41,9 @@
     "@prisma/config": {
       "effect": "3.22.5",
       "deepmerge-ts": "8.0.2"
+    },
+    "htmlparser2@10.1.0": {
+      "domutils": "4.1.2"
     }
   }
 }
