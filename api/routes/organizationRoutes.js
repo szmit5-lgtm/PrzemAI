@@ -19,6 +19,11 @@ const {OrganizationBankKsefMatchService}=require("../services/OrganizationBankKs
 const bankKsefMatches=new OrganizationBankKsefMatchService();
 
 const router = express.Router();
+// Deterministic read-only skill reuses the established company source permissions.
+const GeneralAgentSources = require("../services/GeneralAgentSources");
+const {createSkillRegistry} = require("../../lib/skills/skillRegistry");
+const {registerFinanceSkillRoute} = require("./financeSkillRoute");
+registerFinanceSkillRoute(router, verifyToken, createSkillRegistry({sources:new GeneralAgentSources(prisma)}));
 // Private company documents (always check active membership before upload).
 const organizationDocumentRoutes = require("./organizationDocumentRoutes");
 router.use("/:id/documents", verifyToken, organizationDocumentRoutes);
