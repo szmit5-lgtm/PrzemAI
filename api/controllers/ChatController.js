@@ -3,7 +3,7 @@ const ChatService = require("../services/ChatService");
 
 class ChatController {
 
-    async chat(req, res) {
+    async chat(req, res, { explicitPersonal = false } = {}) {
 
         try {
 
@@ -12,7 +12,8 @@ class ChatController {
                 conversationId,
                 organizationId,
                 requestId,
-                background
+                background,
+                workspaceScope
             } = req.body || {};
 
             if (typeof message !== "string" || !message.trim()) {
@@ -42,9 +43,18 @@ class ChatController {
                 });
             }
 
+            if (explicitPersonal && organizationId != null) {
+                return res.status(400).json({ success: false, error: "Rozmowa osobista nie może mieć wybranej spółki." });
+            }
+
             if (organizationId != null &&
                 (typeof organizationId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(organizationId))) {
                 return res.status(400).json({ success: false, error: "Nieprawidłowy identyfikator spółki." });
+            }
+
+            if (workspaceScope != null &&
+                (workspaceScope !== "company" || explicitPersonal || !organizationId)) {
+                return res.status(400).json({ success: false, error: "Wybierz prawidłowy zakres rozmowy." });
             }
 
             if (requestId != null &&
@@ -57,7 +67,7 @@ class ChatController {
                 req.user.id,
                 message,
                 conversationId || null,
-                { organizationId: organizationId || null, requestId: requestId || null, ...(background === true && { background }) }
+                { organizationId: organizationId || null, requestId: requestId || null, ...(background === true && { background }), ...(explicitPersonal && { explicitPersonal: true }), ...(workspaceScope === "company" && { explicitCompany: true }) }
 
             );
 

@@ -13,7 +13,7 @@ function routeHarness() {
   const calls = [];
   const verifyToken = () => {};
   const router = {
-    get(path, ...handlers) { routes.get[path] = handlers; },
+    get(path, ...handlers) { for (const route of [].concat(path)) routes.get[route] = handlers; },
     post(path, ...handlers) { routes.post[path] = handlers; },
     delete(path, ...handlers) { routes.delete[path] = handlers; }
   };
@@ -28,6 +28,7 @@ function routeHarness() {
     "../controllers/ChatController": class ChatController {},
     "multer": multer,
     "../services/ChatService": {},
+    "../services/ScopedChatHistory": require("../api/services/ScopedChatHistory"),
     "../services/ChatAttachmentService": { MAX_FILE: 4 * 1024 * 1024 },
     "../services/ChatReportService": {},
     "../services/VoiceTranscriptionService": { VoiceTranscriptionService }
@@ -53,6 +54,9 @@ test("voice endpoint enforces JWT before multipart and reuses existing chat endp
   assert.equal(h.routes.post["/transcribe"][0], h.verifyToken);
   assert.ok(h.routes.post["/"]);
   assert.ok(h.routes.get["/:id"]);
+  assert.equal(h.routes.post["/personal"][0], h.verifyToken);
+  assert.equal(h.routes.get["/history/:scope"][0], h.verifyToken);
+  assert.equal(h.routes.get["/history/:scope/:id"][0], h.verifyToken);
 });
 
 test("short valid WebM capture is transcribed without storing audio", async () => {

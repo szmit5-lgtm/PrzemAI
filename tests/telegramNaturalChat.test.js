@@ -189,6 +189,15 @@ test("shared ChatService saves a company turn and keeps specialist results behin
     userId: where.userId, organizationId: where.organizationId, role: "MEMBER"
   }) };
   global.prisma.userSettings = { upsert: async () => ({ historyEnabled: true }) };
+  global.prisma.$transaction = async (body, options) => {
+    assert.equal(options.isolationLevel, "ReadCommitted");
+    return body(global.prisma);
+  };
+  global.prisma.$queryRaw = async (parts, id) => {
+    assert.match(parts.join("?"), /FOR UPDATE/);
+    assert.ok(id);
+    return [{ id, channel: "TELEGRAM", archivedAt: null }];
+  };
   global.prisma.chatMessage = {
     createMany: async ({ data }) => { messages.push(data); },
     findUnique: async ({ where }) => messages.find(message => message.id === where.id) ?? null
@@ -198,6 +207,8 @@ test("shared ChatService saves a company turn and keeps specialist results behin
     delete global.prisma.userSettings;
     delete global.prisma.organizationMembership;
     delete global.prisma.chatMessage;
+    delete global.prisma.$transaction;
+    delete global.prisma.$queryRaw;
   });
 
   t.mock.method(ChatService.general, "handleTurn", async scope => {
