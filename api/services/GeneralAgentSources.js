@@ -69,6 +69,45 @@ class GeneralAgentSources {
     }
   }
 
+  // Narrow, read-only path for the finance skill. Do not fetch raw invoices,
+  // bank transactions/counterparties, investment documents or AI context.
+  async loadFinanceSummary(scope, year) {
+    const { userId, organizationId, agentKey } = scope;
+    if (!organizationId || agentKey !== "financial" || !Number.isInteger(year) || year < 2020 || year > 2100)
+      return null;
+    const access = await this.financeAccess(userId, organizationId);
+    if (!access.invoices && !access.bank) return null;
+    const [invoice, bank] = await Promise.all([
+      access.invoices ? this.finance.agentTotalsWithLink(userId, organizationId, year) : null,
+      access.bank ? this.bankAccess.summary(userId, organizationId) : null
+    ]);
+    return {
+      financialSources: { invoices: access.invoices, bank: access.bank },
+      invoiceTotals: invoice?.totals || [],
+      // Internal proof of the exact source selected, never returned as DTO.
+      invoiceLink: invoice?.link || null,
+      bankBalances: (bank?.accounts || []).map(({currency,balance,balanceDate}) => ({currency,balance,balanceDate}))
+    };
+  }
+
+  async authorizeFinanceSummary(scope, loaded) {
+    const required = loaded?.financialSources;
+    if (!required || typeof required.invoices !== "boolean" || typeof required.bank !== "boolean" ||
+        !required.invoices && !required.bank || scope.agentKey !== "financial" ||
+        !await this.authorize({ ...scope, financialSources: required })) return false;
+    if (!required.invoices) return true;
+    const prior = loaded.invoiceLink;
+    if (!prior || !prior.id || prior.organizationId !== scope.organizationId ||
+        !prior.ownerUserId || !/^\d{10}$/.test(prior.nip)) return false;
+    try {
+      const current = await this.finance.accessible(scope.userId, scope.organizationId);
+      return ["id","organizationId","ownerUserId","nip"].every(field => current[field] === prior[field]);
+    } catch (error) {
+      if ([403,404].includes(error.status)) return false;
+      throw error;
+    }
+  }
+
   async load(scope, instruction) {
     const { userId, organizationId, agentKey } = scope;
     if (agentKey === "financial") {

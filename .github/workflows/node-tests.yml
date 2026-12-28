@@ -112,6 +112,22 @@ jobs:
             echo "::error title=PowerShell rehearsal failed::$details"
             exit 1
           fi
+      - name: Finance skill acceptance on disposable PostgreSQL
+        if: github.event_name == 'pull_request' && github.head_ref == 'fix/finance-summary-skill-20261228'
+        timeout-minutes: 3
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://fixture:local-fixture-only@127.0.0.1:5432/przemai_skill_e2e_ci
+          PRZEMAI_DISPOSABLE_FINANCE_SKILL: '1'
+          OPENAI_API_KEY: ''
+          OPENAI_DAILY_REQUEST_LIMIT: '0'
+          OPENAI_MONTHLY_BUDGET_PLN: '0'
+        run: |
+          node -e 'if(process.env.DATABASE_URL !== "postgresql://fixture:local-fixture-only@127.0.0.1:5432/przemai_skill_e2e_ci") process.exit(1)'
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE fixture LOGIN PASSWORD 'local-fixture-only' CREATEDB"
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE przemai_skill_e2e_ci OWNER fixture"
+          npx prisma migrate deploy
+          node scripts/testFinanceSkillE2E.js
       - name: Audit npm dependencies
         run: npm audit --audit-level=low
       - name: Run Node tests
