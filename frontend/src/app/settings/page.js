@@ -728,11 +728,11 @@ export default function SettingsPage() {
                             <div className="mt-2 grid gap-3 md:grid-cols-2">
 
                                 <IntegrationRow name="KSeF, bank i WhatsApp"
-                                    description="Otwórz właściwą spółkę, aby przejść do jej finansów i komunikacji."
+                                    description="Otwórz właściwą spółkę. Dane i dostęp do finansów oraz komunikacji są sprawdzane osobno."
                                     href="/company/setup" action="Wybierz spółkę"/>
 
                                 <IntegrationRow name="Telegram"
-                                    description="Otwórz panel agenta Telegram."
+                                    description="Ustawienia powiązania Twojego konta. Ten ekran nie potwierdza połączenia Telegrama."
                                     href="/agents/telegram" action="Otwórz panel Telegram"/>
 
                             </div>
