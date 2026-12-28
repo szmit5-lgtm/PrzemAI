@@ -208,16 +208,33 @@ function CompanyWorkspaceScope({id}){
        className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 px-3 text-left text-sm font-semibold text-sky-100 hover:bg-sky-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200">
        <CheckCircle2 size={18} aria-hidden="true"/> Otwarte zadania ({openTasks.length})
       </button>
-      {isOwner&&<a href="#company-today-whatsapp" className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-emerald-300/25 bg-emerald-300/10 px-3 text-sm font-semibold text-emerald-100 hover:bg-emerald-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-200">
-       WhatsApp <span className="text-xs font-normal">(podgląd)</span>
-      </a>}
       <Link href={"/company/"+encodeURIComponent(id)+"/investments"} className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-cyan-300/25 bg-cyan-300/10 px-3 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200">
        <BriefcaseBusiness size={18} aria-hidden="true"/> Inwestycje
       </Link>
       <Link href={"/company/"+encodeURIComponent(id)+"/finance"} className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-violet-300/25 bg-violet-300/10 px-3 text-sm font-semibold text-violet-100 hover:bg-violet-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-200">
-       <Wallet size={18} aria-hidden="true"/> Finanse i KSeF
+       <Wallet size={18} aria-hidden="true"/> Finanse i KSeF · sprawdź dostęp
       </Link>
      </div>
+     <details className="mt-3 rounded-xl border border-slate-500 p-3">
+      <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-bold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">Komunikacja</summary>
+      <p className="text-xs leading-5 text-slate-300">Poniższe skróty nie potwierdzają połączenia. Odczyt i konfiguracja pozostają oddzielne.</p>
+      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+       {isOwner?<a href="#company-today-whatsapp"
+        className="min-h-11 rounded-xl border border-slate-500 px-3 py-2 text-sm font-semibold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">WhatsApp firmowy · sprawdź podgląd</a>:
+        <p className="rounded-xl border border-slate-500 px-3 py-2 text-sm text-slate-300">WhatsApp firmowy: dostęp tylko właściciela.</p>}
+       <Link href="/agents/telegram" prefetch={false}
+        className="min-h-11 rounded-xl border border-slate-500 px-3 py-2 text-sm font-semibold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">Telegram · ustawienia konta (połączenie niepotwierdzone)</Link>
+       {isOwner&&org.slug?.toLowerCase()==="dekonica"?<div className="rounded-xl border border-slate-500 p-3">
+        <p className="text-sm font-bold text-slate-50">HOME.PL · dostęp niepotwierdzony</p>
+        <p className="mt-1 text-xs leading-5 text-slate-300">Panel sprawdza uprawnienie do poczty Dekoniki i może przygotować domyślne ustawienia. Samo otwarcie nie włącza monitoringu ani wysyłki.</p>
+        <Link href="/agents/mail/alerts" prefetch={false} className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-slate-500 px-3 text-sm font-semibold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">Otwórz ustawienia poczty</Link>
+       </div>:<p className="rounded-xl border border-slate-500 px-3 py-2 text-sm text-slate-300">HOME.PL: brak potwierdzonego skrótu poczty dla tej roli lub spółki.</p>}
+      </div>
+     </details>
+     {isOwner&&<Link href={"/company/"+encodeURIComponent(id)+"/bank"} prefetch={false}
+      className="mt-3 flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-slate-500 bg-[#1b365a] px-3 text-sm font-semibold text-slate-50 hover:bg-[#24466e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200">
+      <Wallet size={18} aria-hidden="true"/> Rachunki bankowe · dodaj wyciąg (nie podłącza banku)
+     </Link>}
     </nav>
     {isAdmin&&org.slug?.toLowerCase()==="dekonica"&&<HeatPumpQuote key={id}/>}
     {isOwner&&<div id="company-today-whatsapp" tabIndex={-1} className="scroll-mt-4"><CompanyTodayWhatsApp key={"today-"+id} organizationId={id}/></div>}
