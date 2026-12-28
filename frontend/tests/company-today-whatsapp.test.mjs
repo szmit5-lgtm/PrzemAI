@@ -46,7 +46,7 @@ test("company quick actions stay scoped and only expose the inbox to owners", ()
     const actions = page.slice(start, end);
     assert.ok(actions.includes('setTab("tasks")'));
     assert.ok(actions.includes("{openTasks.length}"));
-    assert.ok(actions.includes('{isOwner&&<a href="#company-today-whatsapp"'));
+    assert.ok(actions.includes('{isOwner?<a href="#company-today-whatsapp"'));
     for (const target of ["investments", "finance"]) {
         assert.ok(actions.includes('"/company/"+encodeURIComponent(id)+"/' + target + '"'));
     }
