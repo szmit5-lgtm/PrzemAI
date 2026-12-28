@@ -172,6 +172,11 @@ class OrganizationFinanceService{
    };
  }
  async agentTotals(userId,organizationId,year){
+   return (await this.agentTotalsWithLink(userId,organizationId,year)).totals;
+ }
+ // Capture the exact authorized link used for the aggregate query, for the
+ // deterministic finance skill's follow-up authorization. Legacy output unchanged.
+ async agentTotalsWithLink(userId,organizationId,year){
    const link=await this.accessible(userId,organizationId);
    const company=ksefDocPredicate(link.ownerUserId,link.nip);
    const where=year?{AND:[company,{issueDate:{
@@ -196,10 +201,12 @@ class OrganizationFinanceService{
      });
      totals.set(key,row);
    }
-   return [...totals.values()].sort((a,b)=>(a.month||"").localeCompare(b.month||""))
+   const rows=[...totals.values()].sort((a,b)=>(a.month||"").localeCompare(b.month||""))
     .map(({amounts,missing,...row})=>({...row,
      gross:money(amounts[0]),net:money(amounts[1]),vat:money(amounts[2]),
      missingGross:missing[0],missingNet:missing[1],missingVat:missing[2]}));
+   return {totals:rows,link:{id:link.id,organizationId:link.organizationId,
+     ownerUserId:link.ownerUserId,nip:link.nip}};
  }
  async annualReport(userId,organizationId,yearInput){
    const link=await this.accessible(userId,organizationId);
