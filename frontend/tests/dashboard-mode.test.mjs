@@ -94,3 +94,15 @@ test("personal dashboard mounts no company components or generic links even afte
   assert.match(userMenu, /if\(onSelectCompany\)\{onSelectCompany\(id\);return;\}/);
   assert.match(userMenu, /removeItem\("przemai-primary-organization"\);\s*window\.location\.assign\("\/"\)/);
 });
+
+test("project shortcuts stay below six-category navigation and outside personal dashboard", () => {
+  const personal = page.slice(page.indexOf("if(!scopedId)return <main"), page.indexOf(' return <main className="min-h-screen min-w-0 overflow-x-clip'));
+  assert.doesNotMatch(personal, /quick-projects|Moje projekty/);
+  assert.match(page, /selectQuickProjects\(selectedOrg,scopedId,projects\)/);
+  assert.match(page, /href=\{"\/company\/"\+encodeURIComponent\(p.organizationId\)\+"\/investments\/"\+encodeURIComponent\(p.id\)\}/);
+  const marker = page.indexOf('<section aria-labelledby="quick-projects-heading"');
+  assert.ok(marker > page.indexOf('simpleMode?<SimpleCompanyNavigation organization={selectedOrg}'));
+  assert.ok(marker < page.indexOf('<section aria-labelledby="dashboard-assistant-heading"'));
+  assert.equal((page.match(/id="quick-projects-heading"/g) || []).length, 1);
+  assert.match(page.slice(marker, page.indexOf('<section aria-labelledby="dashboard-assistant-heading"')), /prefetch=\{false\}/);
+});
