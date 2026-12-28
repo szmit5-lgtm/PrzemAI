@@ -76,11 +76,16 @@ test("delegates to three scoped specialists, saves results and continues through
   const oldKey = process.env.OPENAI_API_KEY;
   const oldUrl = process.env.OPENAI_BASE_URL;
   const oldBounds = process.env.OPENAI_PRICE_BOUNDS_JSON;
+  const oldDailyLimit = process.env.OPENAI_DAILY_REQUEST_LIMIT;
+  const oldMonthlyLimit = process.env.OPENAI_MONTHLY_BUDGET_PLN;
+  process.env.OPENAI_DAILY_REQUEST_LIMIT = "250";
+  process.env.OPENAI_MONTHLY_BUDGET_PLN = "200";
   process.env.OPENAI_PRICE_BOUNDS_JSON = JSON.stringify({ "gpt-5.5": { input: 1, output: 1, validUntil: new Date(Date.now() + 3600000).toISOString() } });
   process.env.OPENAI_API_KEY = "local-mock-only";
   process.env.OPENAI_BASE_URL = "http://127.0.0.1:" + server.address().port + "/v1";
   t.after(() => {
-    for (const [key, value] of Object.entries({ OPENAI_API_KEY: oldKey, OPENAI_BASE_URL: oldUrl, OPENAI_PRICE_BOUNDS_JSON: oldBounds })) {
+    for (const [key, value] of Object.entries({ OPENAI_API_KEY: oldKey, OPENAI_BASE_URL: oldUrl, OPENAI_PRICE_BOUNDS_JSON: oldBounds,
+      OPENAI_DAILY_REQUEST_LIMIT: oldDailyLimit, OPENAI_MONTHLY_BUDGET_PLN: oldMonthlyLimit })) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
