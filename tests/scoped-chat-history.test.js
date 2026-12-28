@@ -23,6 +23,7 @@ test("scoped history rejects contradictory and malformed scope choices", () => {
 
 test("only threads whose every turn has a proven scope are visible", () => {
     assert.equal(isScopedThread(thread({ organizationId: "fixture-a" }), company), true);
+    assert.equal(isScopedThread(thread({ organizationId: "fixture-a", workspaceScope: "personal" }), company), false);
     assert.equal(isScopedThread(thread({ workspaceScope: "personal" }), personal), true);
     for (const scope of [personal, company]) {
         assert.equal(isScopedThread(thread(null), scope), false);

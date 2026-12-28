@@ -116,6 +116,34 @@ async function main() {
     await get("/history/company",400);
     await get("/history/personal?organizationId="+companyA.id,400);
     await get("/history/personal",401,null);
+
+    // Explicit company is opt-in. The old aggregate endpoint remains compatible.
+    for (const [conversationId, organizationId] of [
+      [aThread.id,companyB.id], [bThread.id,companyA.id], [mixed.id,companyA.id],
+      [untagged.id,companyA.id], [privateThread.id,companyA.id], [foreign.id,companyA.id]
+    ]) {
+      const r = await request("/",owner,{message:"fixture",conversationId,organizationId,workspaceScope:"company"});
+      assert.equal(r.status,404);
+      assert.equal(r.data.success,false);
+      passed++;
+      // The upload route also rejects before inspecting even deliberately unreadable bytes.
+      const body = new FormData();
+      body.set("file",new Blob(["unreadable synthetic bytes"],{type:"application/pdf"}),"fixture.pdf");
+      body.set("message","fixture");
+      body.set("organizationId",organizationId);
+      body.set("conversationId",conversationId);
+      body.set("workspaceScope","company");
+      const response = await fetch(base+"/attachment",{method:"POST",
+        headers:{Authorization:"Bearer "+jwt.sign({id:owner.id},process.env.JWT_SECRET,{expiresIn:"5m"})},body});
+      assert.equal(response.status,404);
+      assert.equal((await response.json()).success,false);
+      passed++;
+    }
+    const missingOrg=await request("/",owner,{message:"fixture",workspaceScope:"company"});
+    assert.equal(missingOrg.status,400);
+    passed++;
+    assert.deepEqual(await snapshot(), before);
+    passed++;
     // Membership revocation must fail immediately, even for an existing thread.
     await db.organizationMembership.update({where:{organizationId_userId:{organizationId:companyA.id,userId:owner.id}},data:{status:"INACTIVE"}});
     await get(aPath(),403);
@@ -129,6 +157,22 @@ async function main() {
     ];
     for (const r of rejected) {assert.equal(r.status,404); assert.equal(r.data.success,false); passed++;}
     assert.deepEqual(await snapshot(), before);
+    passed++;
+    const allowed = await request("/",owner,{message:"Zapamiętaj testową notatkę",conversationId:bThread.id,
+      organizationId:companyB.id,workspaceScope:"company"});
+    assert.equal(allowed.status,200);
+    assert.equal(allowed.data.message.metadata.organizationId,companyB.id);
+    const continued=await request(bPath(bThread.id));
+    assert.equal(continued.status,200);
+    assert.equal(continued.data.conversation.messages.length,4);
+    assert.ok(continued.data.conversation.messages.every(row=>row.metadata.organizationId===companyB.id));
+    passed++;
+    const legacy = await request("/",owner,{message:"Zapamiętaj testową notatkę zbiorczą",conversationId:mixed.id,
+      organizationId:companyB.id});
+    assert.equal(legacy.status,200);
+    assert.equal(legacy.data.message.metadata.organizationId,companyB.id);
+    await get(bPath(mixed.id),404);
+    await checkList(bPath(),bThread.id);
     passed++;
     console.log("Scoped-history real PostgreSQL and HTTP:",passed,"assertion groups passed; no paid AI calls.");
   } finally {

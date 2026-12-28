@@ -12,7 +12,8 @@ class ChatController {
                 conversationId,
                 organizationId,
                 requestId,
-                background
+                background,
+                workspaceScope
             } = req.body || {};
 
             if (typeof message !== "string" || !message.trim()) {
@@ -51,6 +52,11 @@ class ChatController {
                 return res.status(400).json({ success: false, error: "Nieprawidłowy identyfikator spółki." });
             }
 
+            if (workspaceScope != null &&
+                (workspaceScope !== "company" || explicitPersonal || !organizationId)) {
+                return res.status(400).json({ success: false, error: "Wybierz prawidłowy zakres rozmowy." });
+            }
+
             if (requestId != null &&
                 (typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{16,80}$/.test(requestId))) {
                 return res.status(400).json({ success: false, error: "Nieprawidłowy identyfikator żądania." });
@@ -61,7 +67,7 @@ class ChatController {
                 req.user.id,
                 message,
                 conversationId || null,
-                { organizationId: organizationId || null, requestId: requestId || null, ...(background === true && { background }), ...(explicitPersonal && { explicitPersonal: true }) }
+                { organizationId: organizationId || null, requestId: requestId || null, ...(background === true && { background }), ...(explicitPersonal && { explicitPersonal: true }), ...(workspaceScope === "company" && { explicitCompany: true }) }
 
             );
 

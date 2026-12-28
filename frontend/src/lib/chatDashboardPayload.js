@@ -59,7 +59,7 @@ export function parseScopedChatDetail(response, id, kind, organizationId) {
         thread.messages.some(({ metadata }) => !metadata || metadata.restricted ||
             (kind === "personal"
                 ? metadata.workspaceScope !== "personal" || metadata.organizationId != null
-                : metadata.organizationId !== organizationId))) {
+                : metadata.organizationId !== organizationId || metadata.workspaceScope === "personal"))) {
         throw new Error("Nie potwierdzono zakresu wszystkich wiadomości w tym wątku.");
     }
     return thread;

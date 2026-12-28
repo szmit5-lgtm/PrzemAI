@@ -444,10 +444,12 @@ function ChatWorkspace({requestedCompany,personalEntry}){
      const result=personalEntry
        ?parseChatSendResponse(await sendPersonalChatMessage(text,activeConversationId,requestId))
        :attachment
-         ?parseChatSendResponse(await sendChatAttachment(attachment,text,activeConversationId,selectedScope))
-         :parseChatSendResponse(await sendChatMessage(text,activeConversationId,selectedScope,requestId));
+         ?parseChatSendResponse(await sendChatAttachment(attachment,text,activeConversationId,selectedScope,explicitCompany))
+         :parseChatSendResponse(await sendChatMessage(text,activeConversationId,selectedScope,requestId,explicitCompany));
      if(personalEntry&&(result.message.metadata?.workspaceScope!=="personal"||result.message.metadata?.organizationId!=null))
        throw new Error("Serwer nie potwierdził osobistego zakresu wiadomości.");
+     if(explicitCompany&&(result.message.metadata?.organizationId!==selectedScope||result.message.metadata?.workspaceScope==="personal"))
+       throw new Error("Serwer nie potwierdził zakresu wiadomości wybranej spółki.");
      setAttachment(null);
      pendingRequestRef.current=null;
      setActiveConversationId(result.conversationId);

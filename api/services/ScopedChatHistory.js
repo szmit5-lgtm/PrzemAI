@@ -20,7 +20,7 @@ function isScopedThread(messages, scope) {
 
     return messages.every(({ metadata }) => {
         if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return false;
-        if (scope.kind === "company") return metadata.organizationId === scope.organizationId;
+        if (scope.kind === "company") return metadata.organizationId === scope.organizationId && metadata.workspaceScope !== "personal";
         // A missing company ID is not proof of personal scope: legacy untagged chat
         // could have used account-wide notes or been started in the generic interface.
         return metadata.workspaceScope === "personal" && metadata.organizationId == null;

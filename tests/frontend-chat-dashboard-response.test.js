@@ -70,7 +70,12 @@ test("chat UI validates all responses and does not mistake load errors for empty
     assert.match(source, /parseChatDetailResponse\(await getConversation\(id\),id\)/);
     assert.match(source, /parseScopedChatDetail\(await getScopedChatThread/);
     assert.match(source, /parseChatSendResponse\(await sendPersonalChatMessage/);
-    assert.match(source, /parseChatSendResponse\(await sendChatMessage\(text,activeConversationId,selectedScope,requestId\)\)/);
+    assert.match(source, /parseChatSendResponse\(await sendChatMessage\(text,activeConversationId,selectedScope,requestId,explicitCompany\)\)/);
+    assert.match(source, /sendChatAttachment\(attachment,text,activeConversationId,selectedScope,explicitCompany\)/);
+    assert.match(source, /explicitCompany&&\(result.message.metadata\?\.organizationId!==selectedScope/);
+    const api = await fs.readFile(path.join(__dirname, "../frontend/src/lib/api.js"), "utf8");
+    assert.match(api, /explicitCompany && \{ workspaceScope: "company" \}/);
+    assert.match(api, /if \(explicitCompany\) body\.set\("workspaceScope", "company"\)/);
     assert.match(source, /parseChatArchiveResponse\(await deleteConversation\(id\)\)/);
     assert.match(source, /!conversationsError&&conversations.length===0/);
     assert.match(source, /Nie udało się pobrać listy rozmów/);
@@ -94,6 +99,13 @@ test("an explicitly labelled scope still refuses any mismatched or redacted turn
     const envelope = { success: true, scope: { kind: "personal", organizationId: null },
         conversation: { id: "chat-1", messages: [privateTurn] } };
     assert.deepEqual(parseScopedChatDetail(envelope, "chat-1", "personal", null).messages, [privateTurn]);
+    const companyTurn = { ...privateTurn, metadata: {organizationId:"a"} };
+    const companyEnvelope = { ...envelope, scope:{kind:"company",organizationId:"a"},
+      conversation:{...envelope.conversation,messages:[companyTurn]} };
+    assert.deepEqual(parseScopedChatDetail(companyEnvelope,"chat-1","company","a").messages,[companyTurn]);
+    assert.throws(()=>parseScopedChatDetail({...companyEnvelope, conversation:{...companyEnvelope.conversation,
+      messages:[{...companyTurn,metadata:{organizationId:"a",workspaceScope:"personal"}}]}},
+      "chat-1","company","a"), /Nie potwierdzono zakresu/);
     for (const metadata of [{}, { organizationId: "acme", workspaceScope: "personal" }, { restricted: true }]) {
         const bad = { ...envelope, conversation: { ...envelope.conversation,
             messages: [privateTurn, { ...message, metadata }] } };

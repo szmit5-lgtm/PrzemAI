@@ -82,24 +82,33 @@ router.post("/transcribe", verifyToken, (req, res) => voiceUpload(req, res, asyn
 }));
 
 const attachmentUpload = multer({ storage: multer.memoryStorage(),
-  limits: { files: 1, fileSize: MAX_FILE, fields: 3, fieldSize: 12000 } }).single("file");
+  limits: { files: 1, fileSize: MAX_FILE, fields: 4, fieldSize: 12000 } }).single("file");
 
 router.post("/attachment", verifyToken, (req, res) => attachmentUpload(req, res, async error => {
   if (error || !req.file) return res.status(400).json({ success: false, error: "Wybierz jeden plik do 4 MB." });
-  const { organizationId, conversationId, message } = req.body;
-  if ([organizationId, conversationId].some(id => id && !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) ||
-      (message != null && (typeof message !== "string" || message.length > 12000)))
+  const { organizationId, conversationId, message, workspaceScope } = req.body;
+  if ([organizationId, conversationId].some(id => id && (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id))) ||
+      (message != null && (typeof message !== "string" || message.length > 12000)) ||
+      (workspaceScope != null && (workspaceScope !== "company" || !organizationId)))
     return res.status(400).json({ success: false, error: "Nieprawidłowe dane rozmowy." });
+  const explicitCompany = workspaceScope === "company";
+  if (explicitCompany) {
+    try { await chat.assertScopedCompanyAttachment(req.user.id, organizationId, conversationId); }
+    catch (err) {
+      const status = err?.status === 403 ? 403 : err?.code === "CHAT_CONVERSATION_NOT_FOUND" ? 404 : 502;
+      return res.status(status).json({ success: false, error: "Rozmowa jest niedostępna w tym zakresie." });
+    }
+  }
   let attachment;
   try { attachment = await extractAttachment(req.file); }
   catch { return res.status(422).json({ success: false, error: "Nie udało się odczytać tekstu załącznika." }); }
   try {
     const result = await chat.chat(req.user.id, message?.trim() || "Przeanalizuj załącznik: " + attachment.name,
-      conversationId || null, { organizationId: organizationId || null, attachment });
+      conversationId || null, { organizationId: organizationId || null, attachment, explicitCompany });
     res.set("Cache-Control", "private, no-store");
     return res.json({ success: true, conversationId: result.conversationId, answer: result.answer, message: result.message });
   } catch (err) {
-    return res.status(err?.status === 403 ? 403 : 502).json({ success: false, error: "Nie udało się przeanalizować załącznika." });
+    return res.status(err?.status === 403 ? 403 : err?.code === "CHAT_CONVERSATION_NOT_FOUND" ? 404 : 502).json({ success: false, error: "Nie udało się przeanalizować załącznika." });
   }
 }));
 

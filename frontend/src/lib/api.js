@@ -208,7 +208,8 @@ export async function sendChatMessage(
     message,
     conversationId = null,
     organizationId = null,
-    requestId = null
+    requestId = null,
+    explicitCompany = false
 ) {
     return request("/api/chat", {
         method: "POST",
@@ -220,17 +221,19 @@ export async function sendChatMessage(
             conversationId,
             ...(organizationId && { organizationId }),
             ...(requestId && { requestId }),
+            ...(explicitCompany && { workspaceScope: "company" }),
             background: true
         })
     });
 }
 
-export function sendChatAttachment(file, message, conversationId, organizationId) {
+export function sendChatAttachment(file, message, conversationId, organizationId, explicitCompany = false) {
     const body = new FormData();
     body.set("file", file);
     if (message) body.set("message", message);
     if (conversationId) body.set("conversationId", conversationId);
     if (organizationId) body.set("organizationId", organizationId);
+    if (explicitCompany) body.set("workspaceScope", "company");
     return request("/api/chat/attachment", { method: "POST", body });
 }
 
