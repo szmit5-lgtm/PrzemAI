@@ -87,6 +87,21 @@ test("an explicit private message never discovers company context, delegates or 
     const notAllowed = () => assert.fail("Unexpected account or company lookup in private mode");
     const replacements = {
         "../../lib/prisma": {
+            async $transaction(body, options) {
+                assert.equal(options.isolationLevel, "ReadCommitted");
+                return body(this);
+            },
+            async $queryRaw(parts, ...values) {
+                const sql = parts.join("?");
+                assert.equal(values[0], "c");
+                if (sql.includes("FOR UPDATE")) return [{ id: "c", channel: "WEB", archivedAt: null }];
+                if (sql.includes("SELECT DISTINCT")) return [{ kind: "personal", org: null }];
+                if (sql.includes("SELECT \"role\"")) return prior.map(row => ({
+                    role: row.role, org: row.metadata?.organizationId ?? null,
+                    kind: row.metadata?.workspaceScope ?? null
+                }));
+                assert.fail("Unexpected scope SQL");
+            },
             chatConversation: {
                 findFirst: async ({ where }) => {
                     assert.deepEqual(where, { id: "c", userId: "u", channel: "WEB", archivedAt: null });
