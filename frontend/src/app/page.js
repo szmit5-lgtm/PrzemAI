@@ -12,6 +12,9 @@ import {readCompanySelection,rememberCompanySelection,activeCompanyForId} from "
 import UserMenu from "./components/UserMenu";
 import CompanyBankSnapshot from "./components/CompanyBankSnapshot";
 import CompanyToday from "./components/CompanyToday";
+import DashboardCalendar from "./components/DashboardCalendar";
+import DashboardProjectSearch from "./components/DashboardProjectSearch";
+import {verifiedDashboardProjects} from "@/lib/dashboardDay.mjs";
 import {
  getOrganizations,getOrganizationInvestments,getOrganizationFinanceSummary,getOrganizationFinanceAnnualReport
 } from "@/lib/api";
@@ -122,6 +125,7 @@ export default function HomePage() {
  },[scopedId,refresh]);
  const selectPrimaryCompany=id=>{
   if(id&&!activeCompanyForId(organizations,id))return;
+  setOrgProjects(null);
   setPrimaryCompany(id);
   rememberCompanySelection(window.localStorage,id);
  };
@@ -131,18 +135,20 @@ export default function HomePage() {
  const companyFinanceError=currentFinance?.error||"";
  const companyReport=currentReport?.data||null;
  const projectScope=scopedId;
+ const projectRole=selectedOrg?.role;
  useEffect(()=>{
   if(!scopedId){setOrgProjects(null);return;}
   let active=true;
   const orgs=organizationRows.filter(o=>o.id===scopedId);
   Promise.allSettled(orgs.map(async o=>{
    const r=await getOrganizationInvestments(o.id);
-   if(!Array.isArray(r?.data?.items))throw Error("Nieprawidłowa lista inwestycji");
-   return r.data.items.map(p=>({...p,company:o.displayName||o.name,organizationId:o.id}));
-  })).then(results=>{if(active)setOrgProjects({scope:projectScope,items:results.flatMap(r=>r.status==="fulfilled"?r.value:[]),error:results.some(r=>r.status==="rejected")});});
+   const result=verifiedDashboardProjects(o,r?.data);
+   if(!result)throw Error("Nieprawidłowa lista inwestycji");
+   return result;
+  })).then(results=>{if(active)setOrgProjects({scope:projectScope,role:projectRole,revision:refresh,items:results.flatMap(r=>r.status==="fulfilled"?r.value.items:[]),incomplete:results.some(r=>r.status==="fulfilled"&&r.value.incomplete),error:results.some(r=>r.status==="rejected")});});
   return()=>{active=false;};
- },[projectScope,organizationRows,refresh]);
- const currentProjects=orgProjects?.scope===projectScope?orgProjects:null;
+ },[projectScope,projectRole,organizationRows,refresh]);
+ const currentProjects=orgProjects?.scope===projectScope&&orgProjects.role===projectRole&&orgProjects.revision===refresh?orgProjects:null;
  const projects=primaryCompany&&!selectedOrg?[]:currentProjects?.items||[];
  const quickProjects=selectQuickProjects(selectedOrg,scopedId,projects);
  const remainingProjects=projects.filter(p=>!quickProjects.some(q=>q.id===p.id&&q.organizationId===p.organizationId));
@@ -168,10 +174,12 @@ export default function HomePage() {
      <UserMenu showTasks={false} selectedCompany="" onSelectCompany={selectPrimaryCompany}/>
     </div>
    </header>
-   <section aria-labelledby="personal-title" className="rounded-3xl border border-slate-600 bg-[#14223d] p-6">
+   <section aria-labelledby="personal-title" className="grid gap-4 rounded-3xl border border-slate-600 bg-[#14223d] p-6 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+    <div>
     <h1 id="personal-title" className="text-2xl font-bold sm:text-3xl">Co chcesz dziś załatwić?</h1>
     <p className="mt-2 text-sm text-slate-200">Jesteś w przestrzeni osobistej. Inwestycje, rachunki i faktury znajdziesz po wybraniu spółki.</p>
     <Link href="/chat?zakres=osobisty" prefetch={false} className="mt-4 inline-flex min-h-12 items-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white"><MessageSquareText size={18}/> Otwórz rozmowę osobistą</Link>
+    </div><div className="min-w-0 rounded-2xl border border-slate-600 bg-[#101a30] p-3"><DashboardCalendar/><p className="mt-2 text-xs text-slate-300">Kalendarz osobisty: brak potwierdzonego połączenia ze spotkaniami.</p></div>
    </section>
    {!simpleMode&&<section aria-label="Funkcje osobiste" className="rounded-2xl border border-slate-600 bg-[#14223d] p-4">
     <h2 className="text-base font-bold">Funkcje osobiste</h2>
@@ -219,9 +227,9 @@ export default function HomePage() {
       <DashboardModeSwitch simpleMode={simpleMode} switchMode={switchMode}/>
       <UserMenu showTasks={false} selectedCompany={scopedId} onSelectCompany={selectPrimaryCompany}/>
      </div>
+     <DashboardProjectSearch key={JSON.stringify([scopedId,selectedOrg.role,selectedOrg.status,refresh])} organization={selectedOrg} scopedId={scopedId} projects={currentProjects}/>
     </header>
     {simpleMode?<SimpleCompanyNavigation organization={selectedOrg}/>:<div className="lg:hidden"><Navbar organizationId={selectedOrg.id}/></div>}
-    <CompanyToday key={JSON.stringify([scopedId,selectedOrg.role,selectedOrg.status,refresh])} organization={selectedOrg}/>
     {quickProjects.length>0&&<section aria-labelledby="quick-projects-heading"
      className="mt-3 rounded-2xl border border-slate-600 bg-[#14223d] p-3 sm:px-4">
      <h2 id="quick-projects-heading" className="text-sm font-bold text-slate-50">Moje projekty</h2>
@@ -237,7 +245,7 @@ export default function HomePage() {
      </ul>
     </section>}
     <section aria-labelledby="dashboard-assistant-heading"
-     className="relative isolate mt-3 grid min-w-0 gap-5 overflow-hidden rounded-3xl border border-slate-600 bg-[#14223d] px-5 py-7 text-slate-50 shadow-sm sm:px-8 sm:py-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,.7fr)]">
+     className="relative isolate mt-3 grid min-w-0 gap-5 overflow-hidden rounded-3xl border border-slate-600 bg-[#14223d] px-5 py-7 text-slate-50 shadow-sm sm:px-8 sm:py-10 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
      <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-32 -z-10 h-80 w-80 rounded-full bg-sky-500/15 blur-3xl"/>
      <div className="min-w-0">
       <p className="text-xs font-bold uppercase tracking-[.17em] text-sky-200">Dzień dobry · Pulpit PrzemAI</p>
@@ -254,11 +262,7 @@ export default function HomePage() {
        </button>
       </div>
      </div>
-     <div aria-hidden="true" className="pointer-events-none relative hidden items-center justify-center lg:flex">
-      <span className="absolute h-40 w-40 rounded-full border border-sky-300/15"/>
-      <span className="absolute h-32 w-32 rounded-full border border-sky-200/20 shadow-[0_0_30px_rgba(56,189,248,.12)]"/>
-      <span className="relative flex h-24 w-24 items-center justify-center rounded-full border border-sky-300/50 bg-gradient-to-br from-[#1d446a] to-[#152844] text-sky-200 shadow-[0_0_32px_rgba(56,189,248,.28)]"><Bot size={42} strokeWidth={1.5}/></span>
-     </div>
+     <CompanyToday key={JSON.stringify([scopedId,selectedOrg.role,selectedOrg.status,refresh])} organization={selectedOrg}/>
     </section>
     <div className="mt-4 min-w-0">
     <div className="min-w-0">
@@ -286,8 +290,8 @@ export default function HomePage() {
         </div>
         <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-violet-300"/>
        </Link>)}
-       {projects.length===0&&<p className="py-3 text-sm text-slate-400">{organizationsError||currentProjects?.error?"Nie udało się pobrać inwestycji.":!currentProjects?"Pobieranie projektów…":"Brak dostępnych inwestycji."}</p>}
-       {projects.length>0&&currentProjects?.error&&<p role="status" className="text-sm text-amber-200">Nie udało się pobrać inwestycji ze wszystkich firm.</p>}
+       {projects.length===0&&<p className="py-3 text-sm text-slate-400">{organizationsError||currentProjects?.error?"Nie udało się pobrać inwestycji.":!currentProjects?"Pobieranie projektów…":currentProjects.incomplete?"Brak potwierdzonych projektów w dostępnych danych.":"Brak dostępnych inwestycji."}</p>}
+       {projects.length>0&&currentProjects?.incomplete&&<p role="status" className="text-sm text-amber-200">Lista projektów może być niepełna.</p>}
       </div>
      </Panel>}
      {!simpleMode&&<Panel className="p-4 sm:p-5">

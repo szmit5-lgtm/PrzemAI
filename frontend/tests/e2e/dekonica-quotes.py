@@ -26,7 +26,7 @@ def run(browser,w,h):
     elif suffix=="finance/summary":value={"count":0,"amounts":[]}
     elif suffix.startswith("finance/report/"):value={"rows":[]}
     elif suffix=="bank/summary":value={"accounts":[]}
-    elif suffix=="investments":value={"items":[{"id":"fixture-mielno","name":"Mielno TEST"},{"id":"fixture-other","name":"Inny projekt TEST"}] if org==A else []}
+    elif suffix=="investments":value={"scope":"ORGANIZATION_PROJECTS_ONLY","items":[{"id":"fixture-mielno","name":"Mielno TEST","organizationId":org["id"]},{"id":"fixture-other","name":"Inny projekt TEST","organizationId":org["id"]}] if org==A else []}
     else:value=[]
     result={"success":True,"data":value}
    else:result={"success":True,"data":[],"items":[]}

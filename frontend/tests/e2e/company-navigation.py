@@ -30,7 +30,7 @@ def run(browser, width,height):
     elif suffix=="finance/summary": value={"count":0,"amounts":[]}
     elif suffix.startswith("finance/report/"): value={"rows":[]}
     elif suffix=="bank/summary": value={"accounts":[]}
-    elif suffix=="investments": value={"items":[]}
+    elif suffix=="investments": value={"scope":"ORGANIZATION_PROJECTS_ONLY","items":[]}
     else: value=[]
     data={"success":True,"data":value}
    else: data={"success":True,"data":[],"items":[]}
