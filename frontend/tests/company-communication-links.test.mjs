@@ -1,15 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-const page=fs.readFileSync(new URL("../src/app/company/[id]/page.js",import.meta.url),"utf8");
+import {communicationAccess} from "../src/lib/communicationAccess.mjs";
+import {companyNavDestination} from "../src/lib/companyNavigation.mjs";
+const read=path=>fs.readFileSync(new URL("../src/app/"+path,import.meta.url),"utf8");
+const page=read("company/[id]/page.js");
 const nav=page.slice(page.indexOf('<nav aria-label="Szybkie działania firmy"'),page.indexOf("</nav>"));
-const settings=fs.readFileSync(new URL("../src/app/settings/page.js",import.meta.url),"utf8");
-test("one company communication entry with honest pending status",()=>{
- assert.equal((nav.match(/>Komunikacja<\/summary>/g)||[]).length,1);
- assert.match(nav,/połączenie niepotwierdzone/);
+const settings=read("settings/page.js");
+const hub=read("components/CommunicationHub.js");
+const overview=read("components/CommunicationOverview.js");
+const route=read("company/[id]/communication/page.js");
+const personal=read("communication/page.js");
+test("visible communication cards and honest pending status",()=>{
+ assert.equal((nav.match(/<CommunicationOverview companyId=\{id\}\/>/g)||[]).length,1);
+ assert.match(overview,/name:"Telegram"/);
+ assert.match(overview,/name:"WhatsApp"/);
+ assert.match(hub,/Połączenie niepotwierdzone/);
+ assert.match(hub,/Połączenie z numerem niepotwierdzone/);
  assert.match(nav,/HOME.PL · dostęp niepotwierdzony/);
  assert.match(nav,/Samo otwarcie nie włącza monitoringu ani wysyłki/);
- assert.doesNotMatch(nav,/Aktywne|Połączono/);
+ assert.doesNotMatch(hub,/Połączono|automatyczna wysyłka jest aktywna/);
 });
 test("company communication roles and scope guard",()=>{
  const roleLine=page.match(/^ const isOwner=.+;$/m)?.[0];
@@ -18,15 +28,26 @@ test("company communication roles and scope guard",()=>{
  assert.equal(owner({role:"ADMIN"}),false);
  assert.equal(owner({role:"MEMBER"}),false);
  assert.equal(owner(null),false);
- assert.match(nav,/isOwner\?<a href="#company-today-whatsapp"/);
+ assert.equal(communicationAccess({id:"A",role:"OWNER",status:"ACTIVE"}).whatsappInbox,true);
+ for(const role of ["ADMIN","MEMBER"])assert.equal(communicationAccess({id:"A",role,status:"ACTIVE"}).whatsappInbox,false);
+ for(const value of [null,{id:"A",role:"OWNER",status:"DISABLED"},{role:"OWNER",status:"ACTIVE"}])assert.equal(communicationAccess(value).whatsappInbox,false);
+ assert.match(hub,/access.whatsappInbox\?<div/);
+ assert.match(hub,/<CompanyTodayWhatsApp key=\{company.id\} organizationId=\{company.id\}/);
+ assert.match(route,/result\.data\?\.id!==id/);
+ assert.match(route,/<CompanyCommunicationScope key=\{id\}/);
+ assert.match(personal,/<CommunicationHub\/>/);
+ assert.doesNotMatch(personal,/getOrganization|CompanyTodayWhatsApp/);
  assert.match(nav,/isOwner&&org.slug\?\.toLowerCase\(\)==="dekonica"\?<div/);
  assert.match(nav,/isOwner&&<Link href=\{"\/company\/"\+encodeURIComponent\(id\)\+"\/bank"\}/);
  assert.match(page,/const org=scopedData\?\.company/);
  assert.match(page,/data.payload\?\.company\?\.id===id/);
 });
 test("no auto-fetch of mail status or credential generation from navigation",()=>{
- assert.doesNotMatch(page,/getHomePlMailStatus|createTelegramLinkCode|setIntegrationEnabled/);
+ for(const s of [page,hub,overview,route,personal])assert.doesNotMatch(s,/getHomePlMailStatus|createTelegramLinkCode|setIntegrationEnabled|setWhatsAppRoutineReplies|sendChatReportToTelegram/);
  assert.match(nav,/href="\/agents\/mail\/alerts" prefetch=\{false\}/);
- assert.match(nav,/href="\/agents\/telegram" prefetch=\{false\}/);
  assert.match(settings,/Ten ekran nie potwierdza połączenia Telegrama/);
+ assert.match(read("agents/telegram/page.js"),/redirect\("\/communication#telegram"\)/);
+ assert.equal(companyNavDestination("/communication","A","OWNER"),"/company/A/communication");
+ assert.equal(companyNavDestination("/communication","B","ADMIN"),"/company/B/communication");
+ assert.equal(companyNavDestination("/communication","","OWNER"),"/communication");
 });

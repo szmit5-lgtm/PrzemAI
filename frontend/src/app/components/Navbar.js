@@ -16,6 +16,7 @@ const links = [
   {href:"/chat",label:"General Agent",icon:MessageSquare},
   {href:"/agents",label:"Agenci",icon:Bot},
   {href:"/finance",label:"Finanse",icon:Wallet},
+  {href:"/communication",label:"Komunikacja",icon:MessageSquare},
   {href:"/agents/sales",label:"Sprzedaż",icon:Handshake},
   {href:"/company/setup",label:"Spółki",icon:Building2},
   {href:"/document",label:"Dokumenty",icon:FileText},
@@ -26,7 +27,7 @@ const links = [
   {href:"/settings",label:"Ustawienia",icon:Settings},
   {href:"/administracja",label:"Administracja",icon:ShieldCheck}
 ];
-const mobilePrimary = ["/","/chat","/agents","/finance"];
+const mobilePrimary = ["/","/chat","/communication","/finance"];
 const isActive = (pathname, href) => href === "/"
   ? pathname === "/"
   : href === "/agents"
@@ -87,8 +88,8 @@ export default function Navbar({ vertical = false, organizationId = null }) {
       }
       return [{...link, href, label, navigationKey: link.href}];
     });
-  const primary = scoped ? ["/", "/chat", "/tasks", "/finance"] : mobilePrimary;
-  const dark = pathname === "/" || ["/finance","/agents","/tasks","/chat","/document","/meeting","/history","/memory","/settings","/company","/administracja"].some(prefix => pathname === prefix || pathname.startsWith(prefix + "/"));
+  const primary = scoped ? ["/", "/chat", "/communication", "/finance"] : mobilePrimary;
+  const dark = pathname === "/" || ["/finance","/agents","/tasks","/chat","/document","/meeting","/history","/memory","/settings","/company","/communication","/administracja"].some(prefix => pathname === prefix || pathname.startsWith(prefix + "/"));
 
   const navLink = ({ href, label, icon: Icon, navigationKey }, compact = false) => {
     const target = href.split(/[?#]/)[0];

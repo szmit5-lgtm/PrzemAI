@@ -17,11 +17,12 @@ test("simplified dashboard has six primary categories and company-safe navigatio
   for (const label of ["Dzisiaj", "Asystent", "Projekty", "Finanse", "Komunikacja", "Więcej"]) {
     assert.ok(simpleNav.includes(label), label);
   }
-  assert.equal((simpleNav.match(/<summary /g) || []).length, 2);
+  assert.equal((simpleNav.match(/<summary /g) || []).length, 1);
+  assert.match(simpleNav,/href=\{base\+"\/communication"\}/);
   assert.match(simpleNav,/href=\{base\+"\/finance"\}/);
   assert.match(simpleNav,/href=\{base\+"\/investments"\}/);
   assert.match(simpleNav,/href=\{"\/chat\?firma="\+encodeURIComponent\(organization.id\)\}/);
-  assert.match(simpleNav,/organization.role==="OWNER"/);
+  assert.match(simpleNav,/\["OWNER","ADMIN"\]\.includes\(organization.role\)/);
   assert.doesNotMatch(simpleNav,/href="\/(finance|chat)(?:["/]|$)/);
   assert.match(page, /simpleMode\?<SimpleCompanyNavigation organization=\{selectedOrg\}/);
   assert.match(page, /!simpleMode&&<section aria-label="Szybki dostęp"/);

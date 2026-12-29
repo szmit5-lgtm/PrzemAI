@@ -21,7 +21,7 @@ export default function UserMenu({showTasks=true, selectedCompany, onSelectCompa
   const scopePending=Boolean(selectionKey&&selection?.key!==selectionKey);
   const activeCompany=selectedCompany??(routeId||(sharedSetup&&selection?.key===selectionKey?selection.id:""));
   const canShowPersonalTasks=showTasks&&!routeId&&!sharedSetup&&!selectedCompany;
-  const dark=pathname==="/" || ["/finance","/agents","/tasks","/chat","/document","/meeting","/history","/memory","/settings","/company"].some(prefix=>pathname===prefix||pathname.startsWith(prefix+"/"));
+  const dark=pathname==="/" || ["/finance","/agents","/tasks","/chat","/document","/meeting","/history","/memory","/settings","/company","/communication"].some(prefix=>pathname===prefix||pathname.startsWith(prefix+"/"));
 
   useEffect(() => {
     let active = true;

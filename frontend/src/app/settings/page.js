@@ -733,7 +733,7 @@ export default function SettingsPage() {
 
                                 <IntegrationRow name="Telegram"
                                     description="Ustawienia powiązania Twojego konta. Ten ekran nie potwierdza połączenia Telegrama."
-                                    href="/agents/telegram" action="Otwórz panel Telegram"/>
+                                    href="/communication#telegram" action="Otwórz panel Telegram"/>
 
                             </div>
 

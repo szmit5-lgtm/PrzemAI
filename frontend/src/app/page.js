@@ -12,6 +12,7 @@ import {readCompanySelection,rememberCompanySelection,activeCompanyForId} from "
 import UserMenu from "./components/UserMenu";
 import CompanyBankSnapshot from "./components/CompanyBankSnapshot";
 import CompanyToday from "./components/CompanyToday";
+import CommunicationOverview from "./components/CommunicationOverview";
 import {
  getOrganizations,getOrganizationInvestments,getOrganizationFinanceSummary,getOrganizationFinanceAnnualReport
 } from "@/lib/api";
@@ -75,13 +76,7 @@ function SimpleCompanyNavigation({organization}) {
   <Link href={"/chat?firma="+encodeURIComponent(organization.id)} prefetch={false} className={item}><MessageSquareText size={18} aria-hidden="true"/>Asystent</Link>
   <Link href={base+"/investments"} prefetch={false} className={item}><FolderKanban size={18} aria-hidden="true"/>Projekty</Link>
   {financeAllowed&&<Link href={base+"/finance"} prefetch={false} className={item}><Wallet size={18} aria-hidden="true"/>Finanse</Link>}
-  <details className="min-w-0">
-   <summary className={item+" cursor-pointer list-none"}><MessageCircle size={18} aria-hidden="true"/><span>Komunikacja</span></summary>
-   <div className={submenu}>
-    {organization.role==="OWNER"&&<Link href={base+"#company-today-whatsapp"} prefetch={false} className={item}>WhatsApp firmowy · podgląd</Link>}
-    <Link href="/agents/telegram" prefetch={false} className={item}>Połącz Telegram z kontem</Link>
-   </div>
-  </details>
+  <Link href={base+"/communication"} prefetch={false} className={item}><MessageCircle size={18} aria-hidden="true"/>Komunikacja</Link>
   <details className="min-w-0">
    <summary className={item+" cursor-pointer list-none"}><Plus size={18} aria-hidden="true"/>Więcej</summary>
    <div className={submenu}>
@@ -190,6 +185,7 @@ export default function HomePage() {
     <p className="mt-2 text-sm text-slate-200">Jesteś w przestrzeni osobistej. Inwestycje, rachunki i faktury znajdziesz po wybraniu spółki.</p>
     <Link href="/chat?zakres=osobisty" prefetch={false} className="mt-4 inline-flex min-h-12 items-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white"><MessageSquareText size={18}/> Otwórz rozmowę osobistą</Link>
    </section>
+   <CommunicationOverview/>
    {!simpleMode&&<section aria-label="Funkcje osobiste" className="rounded-2xl border border-slate-600 bg-[#14223d] p-4">
     <h2 className="text-base font-bold">Funkcje osobiste</h2>
     <p className="mt-1 text-sm text-slate-300">Pełny widok osobisty nie wyświetla danych spółek. Wybierz firmę, aby otworzyć jej projekty i finanse.</p>
@@ -251,6 +247,7 @@ export default function HomePage() {
      </div>
     </header>
     {simpleMode?<SimpleCompanyNavigation organization={selectedOrg}/>:<div className="lg:hidden"><Navbar organizationId={selectedOrg.id}/></div>}
+    <CommunicationOverview companyId={scopedId}/>
     <CompanyToday key={JSON.stringify([scopedId,selectedOrg.role,selectedOrg.status,refresh])} organization={selectedOrg}/>
     {quickProjects.length>0&&<section aria-labelledby="quick-projects-heading"
      className="mt-3 rounded-2xl border border-slate-600 bg-[#14223d] p-3 sm:px-4">

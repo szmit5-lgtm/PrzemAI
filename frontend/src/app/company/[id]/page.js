@@ -11,6 +11,7 @@ import WhatsAppRoutineReplies from "./WhatsAppRoutineReplies";
 import CompanyTodayWhatsApp from "./CompanyTodayWhatsApp";
 import HeatPumpQuote from "./HeatPumpQuote";
 import CompanyDocuments from "./CompanyDocuments";
+import CommunicationOverview from "../../components/CommunicationOverview";
 import {rememberCompanySelection} from "@/lib/companyNavigation.mjs";
 import DocumentScopeSwitcher from "../../components/DocumentScopeSwitcher";
 import {
@@ -216,15 +217,10 @@ function CompanyWorkspaceScope({id}){
        <Wallet size={18} aria-hidden="true"/> Finanse i KSeF · sprawdź dostęp
       </Link>
      </div>
+     <CommunicationOverview companyId={id}/>
      <details className="mt-3 rounded-xl border border-slate-500 p-3">
-      <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-bold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">Komunikacja</summary>
-      <p className="text-xs leading-5 text-slate-300">Poniższe skróty nie potwierdzają połączenia. Odczyt i konfiguracja pozostają oddzielne.</p>
+      <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-bold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">Poczta firmowa</summary>
       <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-       {isOwner?<a href="#company-today-whatsapp"
-        className="min-h-11 rounded-xl border border-slate-500 px-3 py-2 text-sm font-semibold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">WhatsApp firmowy · sprawdź podgląd</a>:
-        <p className="rounded-xl border border-slate-500 px-3 py-2 text-sm text-slate-300">WhatsApp firmowy: dostęp tylko właściciela.</p>}
-       <Link href="/agents/telegram" prefetch={false}
-        className="min-h-11 rounded-xl border border-slate-500 px-3 py-2 text-sm font-semibold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">Telegram · ustawienia konta (połączenie niepotwierdzone)</Link>
        {isOwner&&org.slug?.toLowerCase()==="dekonica"?<div className="rounded-xl border border-slate-500 p-3">
         <p className="text-sm font-bold text-slate-50">HOME.PL · dostęp niepotwierdzony</p>
         <p className="mt-1 text-xs leading-5 text-slate-300">Panel sprawdza uprawnienie do poczty Dekoniki i może przygotować domyślne ustawienia. Samo otwarcie nie włącza monitoringu ani wysyłki.</p>

@@ -4,7 +4,7 @@ import {companyIdFromPath, companyNavDestination, activeCompanyForId, readCompan
 const companies=[{id:"A",status:"ACTIVE",role:"OWNER"},{id:"B",status:"ACTIVE",role:"ADMIN"},{id:"C",status:"DISABLED",role:"OWNER"}];
 const storage=()=>{const values=new Map();return {getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};};
 test("company ID is recognized on all nested routes, never on shared setup or bank comparison",()=>{
- for(const id of ["A","B"])for(const sub of ["","/finance","/finance/reports","/investments/fixture","/sales","/bank/reports","/documents"])
+ for(const id of ["A","B"])for(const sub of ["","/finance","/finance/reports","/investments/fixture","/sales","/bank/reports","/documents","/communication"])
   assert.equal(companyIdFromPath("/company/"+id+sub),id);
  for(const path of ["/","/finance","/company/setup","/company/bank/compare","/company/%E0%A4%A","/company/%2F"])
   assert.equal(companyIdFromPath(path),"");
@@ -20,6 +20,7 @@ test("selection synchronizes both historic keys, explicit personal clears both",
 test("Dekonica and Deherus stay in matching company routes across requested modules",()=>{
  for(const {id,role} of companies.slice(0,2)){
   assert.equal(companyNavDestination("/finance",id,role),"/company/"+id+"/finance");
+  assert.equal(companyNavDestination("/communication",id,role),"/company/"+id+"/communication");
   assert.equal(companyNavDestination("/agents/sales",id,role),"/company/"+id+"/sales");
   assert.equal(companyNavDestination("/company/setup",id,role),"/company/setup?firma="+id);
   assert.equal(companyNavDestination("/chat",id,role),"/chat?firma="+id);

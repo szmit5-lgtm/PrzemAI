@@ -9,7 +9,7 @@ function localTime(value) {
     return Number.isNaN(date.getTime()) ? "Brak czasu" : date.toLocaleString("pl-PL");
 }
 
-export default function CompanyTodayWhatsApp({ organizationId }) {
+export default function CompanyTodayWhatsApp({ organizationId, heading = "Dzisiaj" }) {
     const [opened, setOpened] = useState(false);
     const [revision, setRevision] = useState(0);
     const [result, setResult] = useState(null);
@@ -34,8 +34,8 @@ export default function CompanyTodayWhatsApp({ organizationId }) {
     const messages = current?.messages;
 
     return (
-        <section aria-label="Dzisiaj w firmie" className="mt-5 min-w-0 rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-5">
-            <h2 className="text-lg font-bold">Dzisiaj</h2>
+        <section aria-label={heading === "Dzisiaj" ? "Dzisiaj w firmie" : heading} className="mt-5 min-w-0 rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-5">
+            <h2 className="text-lg font-bold">{heading}</h2>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h3 className="font-semibold">WhatsApp firmowy</h3>
