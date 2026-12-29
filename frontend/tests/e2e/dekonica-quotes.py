@@ -1,5 +1,6 @@
 """Offline desktop/mobile commercial calculator check, entirely fictional values."""
-import os,re
+import os,re,io
+from openpyxl import Workbook
 from urllib.parse import urlparse,unquote
 from playwright.sync_api import sync_playwright,expect
 BASE="http://127.0.0.1:"+os.environ.get("NAV_TEST_PORT","3219")
@@ -107,14 +108,65 @@ def run(browser,w,h):
  expect(storage.get_by_label("Cena sprzedaży netto (zł)",exact=True)).to_have_value("30000,00")
  assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2")
  if os.environ.get("QA_DIR"):page.screenshot(path=os.path.join(os.environ["QA_DIR"],f"storage-{w}.png"))
+ # Import both a Polish CSV and a real Excel workbook. Test automatic price changes.
+ headers=["Typ","Model","Moc_kW","Pojemność_kWh","Urządzenie_netto","Osprzęt_netto","Montaż_netto","Transport_netto","Instalacje_netto","Uruchomienie_netto","Serwis_netto","Inne_netto","Marża_pct","VAT_pct","Waluta","Ważne_do","Źródło","Zakres_dla_klienta"]
+ pc_row=["PC","TEST model PC",8,"",15000,1000,5000,500,2000,500,1000,0,20,8,"PLN","2099-12-31","TEST źródło poufne","TEST kompletna instalacja"]
+ me_row=["MAGAZYN","TEST model ME",10,20,10000,2000,3000,500,1000,500,500,0,25,23,"PLN","2099-12-31","TEST źródło poufne","TEST magazyn z montażem"]
+ def csv_data(rows): return ("\ufeff"+"\r\n".join(";".join(str(c) for c in r) for r in rows)+"\r\n").encode("utf-8")
+ importer=page.get_by_role("region",name="Firmowy cennik i koszty")
+ upload=importer.get_by_label("Wczytaj cennik")
+ upload.set_input_files({"name":"test.csv","mimeType":"text/csv","buffer":csv_data([headers,pc_row,me_row])})
+ expect(importer.get_by_text("Wczytano 2 pozycji",exact=False)).to_be_visible(timeout=12000)
+ page.get_by_role("button",name=re.compile("Wyceń pompę ciepła")).click()
+ pc.get_by_label("Wybierz model lub wariant").select_option(label="TEST model PC · 8,00 kW")
+ pc.get_by_role("button",name="Zastosuj pakiet i potwierdź VAT").click()
+ expect(pc.get_by_label("Pełny koszt realizacji netto (zł)")).to_have_value("25000,00")
+ expect(pc.get_by_label("Cena sprzedaży netto (zł)")).to_have_value("31250,00")
+ expect(pc.get_by_label("Moc pompy (kW)")).to_have_value("8,00")
+ expect(pc.get_by_label("Moc pompy (kW)")).not_to_be_editable()
+ expect(pc.get_by_label("Cena sprzedaży netto (zł)")).not_to_be_editable()
+ pc.get_by_label("Robocizna / montaż – cena jednostkowa netto").fill("6000")
+ expect(pc.get_by_label("Cena sprzedaży netto (zł)")).to_have_value("32500,00")
+ pc.get_by_label("Docelowa marża (%)").fill("25")
+ expect(pc.get_by_label("Cena sprzedaży netto (zł)")).to_have_value("34666,67")
+ pc.get_by_label("Robocizna / montaż – cena jednostkowa netto").fill("")
+ expect(pc.get_by_label("Cena sprzedaży netto (zł)")).to_have_value("")
+ expect(pc.get_by_role("link",name="Pobierz projekt do druku / PDF")).to_have_count(0)
+ pc.get_by_label("Robocizna / montaż – cena jednostkowa netto").fill("6000")
+ pc_html=unquote(pc.get_by_role("link",name="Pobierz projekt do druku / PDF").get_attribute("href").split(",",1)[1])
+ assert "TEST model PC" in pc_html and "TEST źródło poufne" not in pc_html and "marża" not in pc_html
+ # Bad import leaves previous catalog/draft intact. Replacement blocks old quote.
+ bad=list(pc_row);bad[5]=""
+ upload.set_input_files({"name":"bad.csv","mimeType":"text/csv","buffer":csv_data([headers,bad])})
+ expect(importer.get_by_role("alert")).to_contain_text("Wiersz 2")
+ expect(pc.get_by_label("Cena sprzedaży netto (zł)")).to_have_value("34666,67")
+ wb=Workbook();ws=wb.active
+ for r in [headers,pc_row,me_row]:ws.append(r)
+ out=io.BytesIO();wb.save(out)
+ upload.set_input_files({"name":"test.xlsx","mimeType":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","buffer":out.getvalue()})
+ expect(importer.get_by_text("Wczytano 2 pozycji",exact=False)).to_be_visible(timeout=15000)
+ expect(pc.get_by_text("Cennik uległ zmianie",exact=False)).to_be_visible()
+ expect(pc.get_by_role("link",name="Pobierz projekt do druku / PDF")).to_have_count(0)
+ page.get_by_role("button",name=re.compile("Wyceń magazyn energii")).click()
+ storage.get_by_label("Wybierz model lub wariant").select_option(label="TEST model ME · 10,00 kW · 20,00 kWh")
+ storage.get_by_role("button",name="Zastosuj pakiet i potwierdź VAT").click()
+ expect(storage.get_by_label("Pełny koszt realizacji netto (zł)")).to_have_value("17500,00")
+ expect(storage.get_by_label("Cena sprzedaży netto (zł)")).to_have_value("23333,34")
+ expect(storage.get_by_label("Pojemność magazynu (kWh)")).to_have_value("20,00")
+ expect(storage.get_by_role("link",name="Pobierz projekt do druku / PDF")).to_be_visible()
+ assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2")
+ if os.environ.get("QA_DIR"):
+  storage.get_by_role("region",name="Wybór z firmowego cennika").scroll_into_view_if_needed()
+  page.screenshot(path=os.path.join(os.environ["QA_DIR"],f"catalog-{w}.png"))
  select().select_option(B["id"]);expect(page).to_have_url(re.compile("/company/fixture-deherus$"));expect(select()).to_have_value(B["id"])
  expect(page.get_by_role("group",name="Wybierz typ wyceny")).to_have_count(0)
  page.goto(BASE+"/company/fixture-deherus/sales?wycena=magazyn");expect(page.get_by_text("Brak dostępnego kalkulatora ofert dla tej spółki lub roli.")).to_be_visible()
  expect(page.get_by_label("Wybierz typ wyceny")).to_have_count(0)
+ expect(page.get_by_role("region",name="Firmowy cennik i koszty")).to_have_count(0)
  page.goto(BASE+"/company/forbidden/sales?wycena=magazyn");expect(page.locator("p[role=alert]")).to_contain_text("Nie można potwierdzić dostępu",timeout=12000)
  assert not [c for c in calls if c[0]!="GET"],calls
  assert not errors,errors
- print(f"PASS {w}x{h}: single dashboard Sales entry; storage detailed cost 24k / target 20% / net 30k / gross 36.9k; missing row blocks print; PC independent; no unauthorized access, no POST")
+ print(f"PASS {w}x{h}: single dashboard Sales entry; storage detailed cost 24k / target 20% / net 30k / gross 36.9k; missing row blocks print; PC independent; CSV+XLSX imported, automatic margin and costs, stale quote blocked; no unauthorized access, no POST")
  ctx.close()
 with sync_playwright() as pw:
  browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH","/usr/bin/chromium"),args=["--no-sandbox"])

@@ -1,11 +1,9 @@
 "use client";
-import {useState} from "react";
 import {quoteMoney,quotePercent} from "@/lib/heatPumpQuote.mjs";
 import {lineCost,detailedCost,priceForTargetMargin,centsInput} from "@/lib/quoteCostBreakdown.mjs";
 
 const inputClass="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-slate-500 bg-[#111e37] px-3 py-2 text-base text-white focus-visible:outline-2 focus-visible:outline-sky-200";
-export default function QuoteCostEditor({detailed,changeDetailed,rows,setRows,costCents,applySale}){
- const [margin,setMargin]=useState("");
+export default function QuoteCostEditor({detailed,changeDetailed,rows,setRows,costCents,applySale,margin,setMargin,automatic}){
  const breakdown=detailedCost(rows);
  const proposal=priceForTargetMargin(costCents,margin);
  const change=(id,key,value)=>setRows(current=>current.map(row=>row.id===id?{...row,[key]:value}:row));
@@ -32,7 +30,7 @@ export default function QuoteCostEditor({detailed,changeDetailed,rows,setRows,co
   </>}
   <div className="mt-4 grid min-w-0 items-end gap-3 sm:grid-cols-2">
    <label className="text-sm font-bold">Docelowa marża (%)<input className={inputClass} inputMode="decimal" maxLength={6} value={margin} onChange={event=>setMargin(event.target.value)} placeholder="np. 20"/></label>
-   <button type="button" disabled={proposal===null} onClick={()=>{if(proposal!==null)applySale(centsInput(proposal));}} className="min-h-11 rounded-xl bg-blue-700 px-3 font-semibold text-white hover:bg-blue-600 disabled:opacity-40">Użyj wyliczonej ceny netto</button>
+   <button type="button" disabled={proposal===null||automatic} onClick={()=>{if(proposal!==null)applySale(centsInput(proposal));}} className="min-h-11 rounded-xl bg-blue-700 px-3 font-semibold text-white hover:bg-blue-600 disabled:opacity-40">{automatic?"Cena przelicza się automatycznie":"Użyj wyliczonej ceny netto"}</button>
   </div>
   <p className="mt-2 text-sm text-slate-300">{proposal===null?"Podaj pełny koszt większy od zera i marżę od 0 do poniżej 100%.":"Proponowana cena netto: "+quoteMoney(proposal)}. Marża liczona od ceny sprzedaży, nie od kosztu.</p>
  </section>;

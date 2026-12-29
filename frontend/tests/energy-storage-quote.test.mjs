@@ -39,5 +39,5 @@ test("only active owner/admin of Dekonica gets quote shortcuts",()=>{
  assert.equal((home.match(/href=\{base\+"\/sales"\}/g)||[]).length,1);
  assert.doesNotMatch(home,/<SalesQuoteLinks|<HeatPumpQuote/);
  assert.match(shortcuts,/Wyceń magazyn energii/);
- assert.match(page,/canQuote\?<><SalesQuoteChoices/);
+ assert.match(page,/canQuote\?<><QuoteCatalogImport[^>]*.*<SalesQuoteChoices/s);
 });
