@@ -53,10 +53,10 @@ test("standalone design contains net/gross and escaped scope, not internal field
 
 import {readFileSync} from "node:fs";
 test("quote entry keeps the existing verified company/admin gate and no network or persistent writes",()=>{
- const page=readFileSync(new URL("../src/app/company/[id]/page.js",import.meta.url),"utf8");
+ const page=readFileSync(new URL("../src/app/company/[id]/sales/page.js",import.meta.url),"utf8");
  const component=readFileSync(new URL("../src/app/company/[id]/HeatPumpQuote.js",import.meta.url),"utf8");
- assert.match(page,/const isAdmin=\["OWNER","ADMIN"\]\.includes\(org\?\.role\);/);
- assert.match(page,/isAdmin&&org\.slug\?\.toLowerCase\(\)==="dekonica"&&<HeatPumpQuote key=\{id\}/);
+ assert.match(page,/canUseDekonicaQuotes\(company\)/);
+ assert.match(page,/canQuote\?<><SalesQuoteChoices/);
  assert.doesNotMatch(component,/fetch\(|localStorage|sessionStorage|navigator\.sendBeacon|mailto:/);
  assert.match(component,/Tylko wewnętrznie/);
  assert.match(component,/nie rejestruje akceptacji/);

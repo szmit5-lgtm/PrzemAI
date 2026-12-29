@@ -2,6 +2,7 @@
 import Link from "next/link";
 import {MessageCircle,Send,ShieldCheck,CheckCircle2,Clock3} from "lucide-react";
 import CompanyTodayWhatsApp from "../company/[id]/CompanyTodayWhatsApp";
+import WhatsAppRoutineReplies from "../company/[id]/WhatsAppRoutineReplies";
 import {communicationAccess} from "@/lib/communicationAccess.mjs";
 
 const stepClass="flex gap-3 min-w-0";
@@ -62,6 +63,7 @@ export default function CommunicationHub({company=null}){
      {company?"Podgląd jest dostępny wyłącznie dla właściciela tej spółki.":"Prywatna historia WhatsApp i grupy nie są dostępne przez ten ekran. Wybierz spółkę, aby przejść do jej konfiguracji."}
      {!company&&<Link href={setupHref} prefetch={false} className="mt-2 block font-bold text-emerald-100 underline">Wybierz spółkę</Link>}
     </div>}
+    {company&&<WhatsAppRoutineReplies key={company.id} organizationId={company.id}/>}
    </section>
   </div>
   <p className="mt-4 rounded-xl border border-slate-600 bg-[#14223d] p-4 text-sm leading-6 text-slate-300">Nie aktywujemy automatycznej wysyłki, płatnych wywołań ani synchronizacji prywatnych rozmów. Pełne połączenie będzie pokazywane jako aktywne dopiero po osobnej weryfikacji.</p>

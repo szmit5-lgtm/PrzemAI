@@ -12,7 +12,8 @@ const overview=read("components/CommunicationOverview.js");
 const route=read("company/[id]/communication/page.js");
 const personal=read("communication/page.js");
 test("visible communication cards and honest pending status",()=>{
- assert.equal((nav.match(/<CommunicationOverview companyId=\{id\}\/>/g)||[]).length,1);
+ assert.doesNotMatch(nav,/<CommunicationOverview|href="\/agents\/telegram"/);
+ assert.match(page,/Telegram i WhatsApp otworzysz przez chmurkę komunikacji/);
  assert.match(overview,/name:"Telegram"/);
  assert.match(overview,/name:"WhatsApp"/);
  assert.match(hub,/Połączenie niepotwierdzone/);

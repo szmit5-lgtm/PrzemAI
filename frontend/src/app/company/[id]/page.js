@@ -7,11 +7,7 @@ import {ArrowLeft,Building2,CheckCircle2,Clock3,ExternalLink,
  AlertTriangle,Palette,BriefcaseBusiness,FileText} from "lucide-react";
 import Navbar from "../../components/Navbar";
 import UserMenu from "../../components/UserMenu";
-import WhatsAppRoutineReplies from "./WhatsAppRoutineReplies";
-import CompanyTodayWhatsApp from "./CompanyTodayWhatsApp";
-import HeatPumpQuote from "./HeatPumpQuote";
 import CompanyDocuments from "./CompanyDocuments";
-import CommunicationOverview from "../../components/CommunicationOverview";
 import {rememberCompanySelection} from "@/lib/companyNavigation.mjs";
 import DocumentScopeSwitcher from "../../components/DocumentScopeSwitcher";
 import {
@@ -217,7 +213,6 @@ function CompanyWorkspaceScope({id}){
        <Wallet size={18} aria-hidden="true"/> Finanse i KSeF · sprawdź dostęp
       </Link>
      </div>
-     <CommunicationOverview companyId={id}/>
      <details className="mt-3 rounded-xl border border-slate-500 p-3">
       <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-bold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">Poczta firmowa</summary>
       <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -233,9 +228,7 @@ function CompanyWorkspaceScope({id}){
       <Wallet size={18} aria-hidden="true"/> Rachunki bankowe · dodaj wyciąg (nie podłącza banku)
      </Link>}
     </nav>
-    {isAdmin&&org.slug?.toLowerCase()==="dekonica"&&<HeatPumpQuote key={id}/>}
-    {isOwner&&<div id="company-today-whatsapp" tabIndex={-1} className="scroll-mt-4"><CompanyTodayWhatsApp key={"today-"+id} organizationId={id}/></div>}
-    <WhatsAppRoutineReplies key={id} organizationId={id}/>
+    <p className="mt-4 text-xs text-slate-400">Wyceny znajdują się w module Sprzedaż. Telegram i WhatsApp otworzysz przez chmurkę komunikacji.</p>
     <section aria-label="Pulpit firmy" className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
      {[
       {label:"Otwarte zadania",value:openTasks.length,detail:"Do realizacji",icon:BriefcaseBusiness},

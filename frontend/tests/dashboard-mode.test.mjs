@@ -14,18 +14,19 @@ test("dashboard exposes accessible simple/full switch", () => {
 test("simplified dashboard has six primary categories and company-safe navigation", () => {
   const simpleNav = page.slice(page.indexOf("function SimpleCompanyNavigation"), page.indexOf("export default function HomePage"));
   assert.match(simpleNav, /aria-label="Nawigacja uproszczona"/);
-  for (const label of ["Dzisiaj", "Asystent", "Projekty", "Finanse", "Komunikacja", "Więcej"]) {
+  for (const label of ["Dzisiaj", "Asystent", "Projekty", "Finanse", "Sprzedaż", "Więcej"]) {
     assert.ok(simpleNav.includes(label), label);
   }
   assert.equal((simpleNav.match(/<summary /g) || []).length, 1);
-  assert.match(simpleNav,/href=\{base\+"\/communication"\}/);
+  assert.equal((simpleNav.match(/href=\{base\+"\/sales"\}/g)||[]).length,1);
+  assert.doesNotMatch(simpleNav,/href=\{base\+"\/communication"\}/);
   assert.match(simpleNav,/href=\{base\+"\/finance"\}/);
   assert.match(simpleNav,/href=\{base\+"\/investments"\}/);
   assert.match(simpleNav,/href=\{"\/chat\?firma="\+encodeURIComponent\(organization.id\)\}/);
   assert.match(simpleNav,/\["OWNER","ADMIN"\]\.includes\(organization.role\)/);
   assert.doesNotMatch(simpleNav,/href="\/(finance|chat)(?:["/]|$)/);
   assert.match(page, /simpleMode\?<SimpleCompanyNavigation organization=\{selectedOrg\}/);
-  assert.match(page, /!simpleMode&&<section aria-label="Szybki dostęp"/);
+  assert.doesNotMatch(page, /aria-label="Szybki dostęp"|<CommunicationOverview|<SalesQuoteLinks/);
   assert.doesNotMatch(page, /getExecutiveDashboard|getAgents/);
   assert.match(page, /przemai-dashboard-mode/);
 });
@@ -43,23 +44,19 @@ test("personal account has the same persistent mode switch without mounting comp
 });
 
 test("company chooser links only to organizations returned for the account", () => {
-  assert.match(page, /aria-label="Wybór spółki"/);
-  const chooser = page.match(/<section aria-label="Wybór spółki"[\s\S]*?<\/section>/)?.[0];
-  assert.ok(chooser);
-  assert.match(chooser, /organizations\.map\(o=><div key=\{o\.id\}/);
-  assert.match(chooser, /onClick=\{\(\)=>selectPrimaryCompany\(o\.id\)\}/);
-  assert.match(chooser, /href=\{"\/company\/"\+encodeURIComponent\(o\.id\)\}/);
+  assert.match(page, /<UserMenu showTasks=\{false\} selectedCompany=\{scopedId\} onSelectCompany=\{selectPrimaryCompany\}/);
+  assert.match(page, /if\(id&&!activeCompanyForId\(organizations,id\)\)return/);
+  assert.doesNotMatch(page, /aria-label="Wybór spółki"|Filtruj nazwy spółek/);
   assert.match(page, /const selectedOrg=organizations\.find\(o=>o\.id===primaryCompany\)/);
   assert.match(page, /if\(!scopedId\)\{setCompanyFinance\(null\);setCompanyReport\(null\)/);
   assert.match(page, /selectedOrg&&companyFinanceState\?\.organizationId===scopedId&&companyFinanceState.revision===refresh/);
   assert.match(page, /selectedOrg&&companyReportState\?\.organizationId===scopedId&&companyReportState.revision===refresh/);
   assert.match(page, /const projects=primaryCompany&&!selectedOrg\?\[\]/);
-  assert.match(page, /Dostępne spółki/);
-  assert.match(page, /bez niezweryfikowanej konsolidacji/);
+  assert.match(page, /Widok nie sumuje danych osobistych ani nie ujawnia danych innych kont/);
 });
 
 test("company selector does not aggregate projects or unscoped financial data", () => {
-  assert.match(page, /Nie znaleziono spółek przypisanych do konta/);
+  assert.match(page, /Brak dostępnych spółek/);
   assert.match(page, /nie sumuje danych osobistych ani nie ujawnia danych innych kont/);
   assert.match(page, /getOrganizations\(\)/);
   assert.doesNotMatch(page, /organizations\.concat\(|!primaryCompany\|\||getFinanceSummary|getFinancePeriodReport/);
@@ -69,7 +66,7 @@ test("company selector does not aggregate projects or unscoped financial data", 
 
 test("chat-first hero is present in both dashboard modes and opens existing chat", () => {
   const assistantStart = page.indexOf('<section aria-labelledby="dashboard-assistant-heading"');
-  const modeLayoutStart = page.indexOf('(!simpleMode?"xl:grid-cols', assistantStart);
+  const modeLayoutStart = page.indexOf('<CompanyBankSnapshot', assistantStart);
   assert.ok(assistantStart >= 0 && modeLayoutStart > assistantStart);
   const hero = page.slice(assistantStart, modeLayoutStart);
   assert.match(hero, /<h1 id="dashboard-assistant-heading"/);
@@ -88,7 +85,7 @@ test("personal dashboard mounts no company components or generic links even afte
   assert.match(personal, /Konto osobiste/);
   assert.match(personal, /href="\/chat\?zakres=osobisty" prefetch=\{false\}/);
   assert.match(personal, /<UserMenu showTasks=\{false\}/);
-  assert.match(personal, /onClick=\{\(\)=>selectPrimaryCompany\(o\.id\)\}/);
+  assert.match(personal, /selectedCompany="" onSelectCompany=\{selectPrimaryCompany\}/);
   assert.doesNotMatch(personal, /<Navbar|<CompanyBankSnapshot|<Metric|href="\/(finance|agents|tasks)/);
   assert.doesNotMatch(page, /getExecutiveDashboard|getAgents/);
   assert.match(page, /if\(!scopedId\)\{setCompanyFinance\(null\);setCompanyReport\(null\);return;\}/);

@@ -38,7 +38,9 @@ def run(browser,w,h):
  ctx.add_init_script("localStorage.setItem('token','fixture-token');")
  page=ctx.new_page();page.on("pageerror",lambda e: errors.append(str(e)))
  select=lambda:page.get_by_role("combobox",name="Przełącz firmę")
- cards=lambda:page.get_by_role("region",name="Telegram i WhatsApp")
+ def open_channel(name):
+  page.get_by_role("button",name="Komunikacja: Telegram i WhatsApp").click()
+  page.get_by_role("dialog",name="Komunikacja").get_by_role("link",name=re.compile(name)).click()
  def check_hub(name):
   expect(page.get_by_role("heading",name="Telegram i WhatsApp",exact=True)).to_be_visible(timeout=12000)
   expect(page.get_by_text("Centrum komunikacji · "+name,exact=True)).to_be_visible()
@@ -46,14 +48,14 @@ def run(browser,w,h):
   assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2"), "horizontal overflow"
  page.goto(BASE+"/")
  expect(page.get_by_text("PrzemAI · Konto osobiste",exact=True)).to_be_visible()
- expect(cards()).to_be_visible();cards().get_by_role("link",name=re.compile("Telegram")).click()
+ open_channel("Telegram")
  expect(page).to_have_url(re.compile("/communication#telegram$"))
  check_hub("Konto osobiste")
  expect(page.get_by_text("Prywatna historia WhatsApp i grupy",exact=False)).to_be_visible()
  expect(page.get_by_role("button",name="Pokaż wiadomości")).to_have_count(0)
  select().select_option(A["id"])
  expect(page).to_have_url(re.compile("/company/fixture-dekonica$"));expect(select()).to_have_value(A["id"])
- cards().get_by_role("link",name=re.compile("WhatsApp")).click()
+ open_channel("WhatsApp")
  expect(page).to_have_url(re.compile("/company/fixture-dekonica/communication#whatsapp$"));check_hub(A["name"])
  expect(select()).to_have_value(A["id"])
  assert not [c for c in calls if c[1].startswith("/api/whatsapp/")],calls
@@ -61,7 +63,7 @@ def run(browser,w,h):
  expect(page.get_by_text("SYNTHETIC-DEKONICA-ONLY",exact=True)).to_be_visible()
  expect(page.get_by_role("button",name="Odśwież",exact=True)).to_be_visible()
  select().select_option(B["id"]);expect(page).to_have_url(re.compile("/company/fixture-deherus$"));expect(select()).to_have_value(B["id"])
- cards().get_by_role("link",name=re.compile("WhatsApp")).click()
+ open_channel("WhatsApp")
  expect(page).to_have_url(re.compile("/company/fixture-deherus/communication#whatsapp$"));check_hub(B["name"])
  expect(select()).to_have_value(B["id"]);expect(page.get_by_text("SYNTHETIC-DEKONICA-ONLY")).to_have_count(0)
  expect(page.get_by_role("button",name="Pokaż wiadomości")).to_have_count(0)

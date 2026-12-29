@@ -7,12 +7,12 @@ test("dashboard never requests executive briefing, agents or personal task badge
  assert.match(source,/<UserMenu showTasks=\{false\} selectedCompany=""/);
  assert.match(source,/<UserMenu showTasks=\{false\} selectedCompany=\{scopedId\}/);
  assert.match(source,/Agenci · brak danych spółki/);
- assert.match(source,/const taskHref=companyHref\+"#company-workspace-tabs"/);
+ assert.match(source,/<CompanyToday key=/);
  assert.doesNotMatch(source,/href="\/tasks"/);
  assert.match(source,/const switchMode=mode=>/);
  if(source.includes("function SimpleCompanyNavigation")){
   const nav=source.slice(source.indexOf("function SimpleCompanyNavigation"),source.indexOf("export default function HomePage"));
-  for(const name of ["Dzisiaj","Asystent","Projekty","Finanse","Komunikacja","Więcej"])assert.match(nav,new RegExp(name));
+  for(const name of ["Dzisiaj","Asystent","Projekty","Finanse","Sprzedaż","Więcej"])assert.match(nav,new RegExp(name));
   assert.match(nav,/grid-cols-6/);
   assert.match(source,/DashboardModeSwitch simpleMode=\{simpleMode\} switchMode=\{switchMode\}/);
  }

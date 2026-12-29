@@ -13,12 +13,13 @@ import {
 
 const links = [
   {href:"/",label:"Pulpit",icon:LayoutDashboard},
-  {href:"/chat",label:"General Agent",icon:MessageSquare},
+  {href:"/chat",label:"Asystent",icon:MessageSquare},
   {href:"/agents",label:"Agenci",icon:Bot},
+  {href:"/projects",label:"Projekty",icon:FileText},
   {href:"/finance",label:"Finanse",icon:Wallet},
-  {href:"/communication",label:"Komunikacja",icon:MessageSquare},
   {href:"/agents/sales",label:"Sprzedaż",icon:Handshake},
   {href:"/company/setup",label:"Spółki",icon:Building2},
+  {href:"/company-panel",label:"Panel firmy i zespół",icon:Building2},
   {href:"/document",label:"Dokumenty",icon:FileText},
   {href:"/meeting",label:"Spotkania",icon:Mic},
   {href:"/tasks",label:"Zadania",icon:CheckSquare},
@@ -27,7 +28,7 @@ const links = [
   {href:"/settings",label:"Ustawienia",icon:Settings},
   {href:"/administracja",label:"Administracja",icon:ShieldCheck}
 ];
-const mobilePrimary = ["/","/chat","/communication","/finance"];
+const mobilePrimary = ["/","/chat","/agents","/finance"];
 const isActive = (pathname, href) => href === "/"
   ? pathname === "/"
   : href === "/agents"
@@ -77,6 +78,7 @@ export default function Navbar({ vertical = false, organizationId = null }) {
     .filter(link => link.href !== "/administracja" || showAdministration)
     .flatMap(link => {
       if (pending || blocked) return link.href === "/company/setup" ? [{...link, href: routeId||organizationId ? companyNavDestination(link.href,routeId||organizationId) : link.href, navigationKey: link.href}] : [];
+      if(!scoped&&["/projects","/company-panel"].includes(link.href))return [];
       const href = companyNavDestination(link.href, scoped?.id, scoped?.role);
       if (!href) return [];
       let label = link.label;
@@ -88,12 +90,12 @@ export default function Navbar({ vertical = false, organizationId = null }) {
       }
       return [{...link, href, label, navigationKey: link.href}];
     });
-  const primary = scoped ? ["/", "/chat", "/communication", "/finance"] : mobilePrimary;
+  const primary = scoped ? ["/", "/chat", "/finance", "/agents/sales"] : mobilePrimary;
   const dark = pathname === "/" || ["/finance","/agents","/tasks","/chat","/document","/meeting","/history","/memory","/settings","/company","/communication","/administracja"].some(prefix => pathname === prefix || pathname.startsWith(prefix + "/"));
 
   const navLink = ({ href, label, icon: Icon, navigationKey }, compact = false) => {
     const target = href.split(/[?#]/)[0];
-    const active = !href.includes("#") && isActive(pathname, target);
+    const active = navigationKey==="/company-panel" ? pathname===target : !href.includes("#") && isActive(pathname, target);
     return <Link key={navigationKey} href={href} prefetch={false} aria-current={active ? "page" : undefined}
       onClick={() => setMobileOpen(false)}
       className={compact

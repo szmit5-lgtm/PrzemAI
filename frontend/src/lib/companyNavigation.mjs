@@ -50,6 +50,8 @@ export function companyNavDestination(href, id, role) {
     case "/": return "/";
     case "/chat": return "/chat?firma=" + encodeURIComponent(id);
     case "/agents": return base + "#company-workspace-tabs";
+    case "/projects": return base + "/investments";
+    case "/company-panel": return base;
     case "/finance": return base + "/finance";
     case "/communication": return base + "/communication";
     case "/agents/sales": return base + "/sales";

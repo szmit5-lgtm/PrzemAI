@@ -5,14 +5,14 @@ test("critical mode and company selector controls have visible labels, 44px mini
  const mode=page.slice(page.indexOf("function DashboardModeSwitch"),page.indexOf("function SimpleCompanyNavigation"));
  assert.equal((mode.match(/min-h-11/g)||[]).length,2);assert.match(mode,/aria-label="Tryb pulpitu"/);assert.match(mode,/aria-pressed=\{simpleMode\}/);assert.match(mode,/aria-pressed=\{!simpleMode\}/);assert.match(mode,/flex-wrap/);
  assert.match(menu,/<span>Przełącz firmę<\/span>/);assert.match(menu,/aria-label="Przełącz firmę"/);assert.match(menu,/min-h-11 max-w-\[175px\]/);assert.match(menu,/min-h-11 items-center gap-1 rounded-lg border px-3/);
- assert.match(page,/aria-label=\{"Otwórz panel "\+\(o.displayName\|\|o.name\)\} className="flex min-h-11 min-w-11/);
+ assert.match(page,/<UserMenu showTasks=\{false\} selectedCompany=\{scopedId\}/);
 });
 test("Dzisiaj keyboard fragment target, navigation labels and visible global focus",()=>{
  const page=read("page.js"),today=read("components/CompanyToday.js"),css=read("globals.css");
  assert.match(page,/href="#dashboard-company-today"/);assert.match(today,/id="dashboard-company-today" tabIndex=\{-1\}/);
  const nav=page.slice(page.indexOf("function SimpleCompanyNavigation"),page.indexOf("export default function HomePage"));
  assert.match(nav,/aria-label="Nawigacja uproszczona"/);assert.match(nav,/min-h-12/);
- for(const label of ["Dzisiaj","Asystent","Projekty","Finanse","Komunikacja","Więcej"])assert.match(nav,new RegExp(label));
+ for(const label of ["Dzisiaj","Asystent","Projekty","Finanse","Sprzedaż","Więcej"])assert.match(nav,new RegExp(label));
  assert.match(css,/:focus-visible \{\s*outline: 3px solid #a78bfa/);assert.match(css,/prefers-reduced-motion: reduce/);
 });
 test("finance click keeps explicit action, labeled year and concise live result announcement",()=>{

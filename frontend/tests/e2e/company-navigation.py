@@ -45,7 +45,7 @@ def run(browser, width,height):
  select=lambda:page.get_by_role("combobox",name="Przełącz firmę")
  def menu_link(label):
   # Both nav layouts share source, but only one is visible.
-  if width<1024 and label in ("Sprzedaż","Spółki"):
+  if width<1024 and label in ("Spółki",):
    page.get_by_role("button",name="Więcej opcji").click()
    return page.get_by_role("navigation",name="Pozostałe moduły").get_by_role("link",name=label,exact=True)
   if width<1024:
