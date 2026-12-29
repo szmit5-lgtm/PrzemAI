@@ -550,8 +550,8 @@ export async function updateOrganizationInvestment(orgId, investmentId, payload)
   });
 }
 
-export async function getOrganizationDocuments(orgId) {
-  return request("/api/organizations/" + encodeURIComponent(orgId) + "/documents");
+export async function getOrganizationDocuments(orgId,signal) {
+  return request("/api/organizations/" + encodeURIComponent(orgId) + "/documents",{cache:"no-store",signal});
 }
 
 export async function uploadOrganizationDocument(orgId, file, investmentId, report = false) {
@@ -644,8 +644,8 @@ export async function changeOrganizationTaskStatus(id,taskId,status) {
     });
 }
 
-export async function getOrganizationFinanceStatus(orgId){
- return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/status");
+export async function getOrganizationFinanceStatus(orgId,signal){
+ return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/status",{cache:"no-store",signal});
 }
 export async function linkOrganizationKsef(orgId){
  return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/link",{method:"POST"});
@@ -664,9 +664,9 @@ export async function getOrganizationBankKsefMatches(orgId,year){
 export async function getOrganizationFinanceAnnualReport(orgId,year){
  return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/report/"+encodeURIComponent(year));
 }
-export async function getOrganizationFinanceDocuments(orgId,{offset=0,limit=50}={}){
+export async function getOrganizationFinanceDocuments(orgId,{offset=0,limit=50,signal}={}){
  return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/documents?"+
-  new URLSearchParams({offset:String(offset),limit:String(limit)}).toString());
+  new URLSearchParams({offset:String(offset),limit:String(limit)}).toString(),{cache:"no-store",signal});
 }
 export async function assignOrganizationFinanceProject(orgId,documentId,projectId){
  return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/documents/"+

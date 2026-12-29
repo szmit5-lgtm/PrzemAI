@@ -42,7 +42,7 @@ def run(browser,w,h):
  page=ctx.new_page();page.on("pageerror",lambda e: errors.append(str(e)))
  page.clock.set_fixed_time(__import__("datetime").datetime.fromisoformat("2026-12-31T23:10:00+00:00"))
  select=lambda:page.get_by_role("combobox",name="Przełącz firmę")
- search=lambda:page.get_by_role("searchbox",name="Szukaj projektu w tej spółce")
+ search=lambda:page.get_by_role("searchbox",name="Szukaj w tej spółce")
  page.goto(BASE+"/");expect(select()).to_be_visible(timeout=12000)
  expect(page.locator("time[datetime='2027-01-01']")).to_be_visible()
  expect(page.get_by_role("listitem").filter(has_text="Pt")).to_have_attribute("aria-current","date")
