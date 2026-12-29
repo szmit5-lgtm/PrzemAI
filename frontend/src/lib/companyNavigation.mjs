@@ -22,12 +22,17 @@ export function readSetupSelection(search, storage) {
 }
 
 export function rememberCompanySelection(storage, id) {
+  const previous = readCompanySelection(storage);
   try {
     for (const key of ["przemai-primary-organization", "przemai-active-organization"]) {
       if (id) storage.setItem(key, id);
       else storage.removeItem(key);
     }
   } catch { /* Navigation still works via explicit scoped URLs. */ }
+  // Same-tab selection changes do not emit a native storage event.
+  if(previous!==(id||"")&&typeof window!=="undefined"&&storage===window.localStorage){
+    window.dispatchEvent(new Event("przemai-company-selection"));
+  }
 }
 
 export function activeCompanyForId(companies, id) {
