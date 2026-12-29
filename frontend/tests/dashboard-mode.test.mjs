@@ -25,7 +25,7 @@ test("simplified dashboard has six primary categories and company-safe navigatio
   assert.doesNotMatch(simpleNav,/href="\/(finance|chat)(?:["/]|$)/);
   assert.match(page, /simpleMode\?<SimpleCompanyNavigation organization=\{selectedOrg\}/);
   assert.match(page, /!simpleMode&&<section aria-label="Szybki dostęp"/);
-  assert.match(page, /if\(simpleMode\)\{setData\(null\);setErrors\(0\);setLoading\(false\);return;\}/);
+  assert.doesNotMatch(page, /getExecutiveDashboard|getAgents/);
   assert.match(page, /przemai-dashboard-mode/);
 });
 
@@ -50,8 +50,8 @@ test("company chooser links only to organizations returned for the account", () 
   assert.match(chooser, /href=\{"\/company\/"\+encodeURIComponent\(o\.id\)\}/);
   assert.match(page, /const selectedOrg=organizations\.find\(o=>o\.id===primaryCompany\)/);
   assert.match(page, /if\(!scopedId\)\{setCompanyFinance\(null\);setCompanyReport\(null\)/);
-  assert.match(page, /selectedOrg&&companyFinanceState\?\.organizationId===primaryCompany/);
-  assert.match(page, /selectedOrg&&companyReportState\?\.organizationId===primaryCompany/);
+  assert.match(page, /selectedOrg&&companyFinanceState\?\.organizationId===scopedId&&companyFinanceState.revision===refresh/);
+  assert.match(page, /selectedOrg&&companyReportState\?\.organizationId===scopedId&&companyReportState.revision===refresh/);
   assert.match(page, /const projects=primaryCompany&&!selectedOrg\?\[\]/);
   assert.match(page, /Dostępne spółki/);
   assert.match(page, /bez niezweryfikowanej konsolidacji/);
@@ -89,7 +89,8 @@ test("personal dashboard mounts no company components or generic links even afte
   assert.match(personal, /<UserMenu showTasks=\{false\}/);
   assert.match(personal, /onClick=\{\(\)=>selectPrimaryCompany\(o\.id\)\}/);
   assert.doesNotMatch(personal, /<Navbar|<CompanyBankSnapshot|<Metric|href="\/(finance|agents|tasks)/);
-  assert.match(page, /if\(!scopedId\)\{setData\(null\);setErrors\(0\);setLoading\(false\);return;\}/);
+  assert.doesNotMatch(page, /getExecutiveDashboard|getAgents/);
+  assert.match(page, /if\(!scopedId\)\{setCompanyFinance\(null\);setCompanyReport\(null\);return;\}/);
   assert.match(userMenu, /if\(showTasks\)getTasks\(/);
   assert.match(userMenu, /if\(onSelectCompany\)\{onSelectCompany\(id\);return;\}/);
   assert.match(userMenu, /removeItem\("przemai-primary-organization"\);\s*window\.location\.assign\("\/"\)/);

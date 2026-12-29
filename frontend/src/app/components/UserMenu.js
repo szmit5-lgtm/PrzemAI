@@ -52,19 +52,19 @@ export default function UserMenu({showTasks=true, selectedCompany, onSelectCompa
         <UserCircle2 size={20} className={dark ? "text-violet-300" : "text-blue-600"} />
         <span className="max-w-40 truncate sm:max-w-56">{user.email}</span>
       </span>}
-      {companies.length>0&&<label className="inline-flex min-w-0 items-center gap-1 text-xs text-slate-400">
-        <Building2 size={15} className="shrink-0 text-violet-300"/>
-        <span className="sr-only">Przełącz firmę</span>
+      {companies.length>0&&<label className={"inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 text-sm "+(dark?"text-slate-200":"text-slate-700")}>
+        <Building2 size={15} aria-hidden="true" className="shrink-0 text-violet-300"/>
+        <span>Przełącz firmę</span>
         <select aria-label="Przełącz firmę" value={activeCompany}
           onChange={event=>chooseCompany(event.target.value)}
-          className={"min-h-10 max-w-[175px] rounded-lg border px-2 text-xs font-semibold sm:max-w-[230px] "+(dark?"border-white/15 bg-[#172642] text-slate-100":"border-slate-200 bg-white text-slate-800")}>
+          className={"min-h-11 max-w-[175px] rounded-lg border px-2 text-sm font-semibold sm:max-w-[230px] "+(dark?"border-white/15 bg-[#172642] text-slate-100":"border-slate-200 bg-white text-slate-800")}>
           <option value="">Konto osobiste</option>
           {companies.map(company=><option key={company.id} value={company.id}>{company.displayName||company.name}</option>)}
         </select>
        </label>}
-      {showTasks && taskCount !== null && <Link href="/tasks" aria-label={`Zadania: ${taskCount}`} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 ${dark ? "bg-white/10" : "bg-slate-100"}`}><CheckSquare size={15}/>{taskCount}</Link>}
+      {showTasks && taskCount !== null && <Link href="/tasks" aria-label={`Zadania: ${taskCount}`} className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 py-1 ${dark ? "bg-white/10" : "bg-slate-100"}`}><CheckSquare size={15}/>{taskCount}</Link>}
       <span title="Wersja interfejsu, nie backendu" className="text-xs opacity-70">UI {frontendBuild}</span>
-      <button type="button" onClick={logout} className={`inline-flex items-center gap-1 rounded-lg border px-3 py-2 transition ${dark ? "border-white/15 hover:bg-white/10" : "border-slate-200 hover:bg-slate-100"}`}><LogOut size={15}/>Wyloguj</button>
+      <button type="button" onClick={logout} className={`inline-flex min-h-11 items-center gap-1 rounded-lg border px-3 py-2 transition ${dark ? "border-white/15 hover:bg-white/10" : "border-slate-200 hover:bg-slate-100"}`}><LogOut size={15}/>Wyloguj</button>
     </div>
   );
 }

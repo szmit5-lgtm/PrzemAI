@@ -783,3 +783,8 @@ export function setWhatsAppRoutineReplies(organizationId, contactWaId, enabled, 
         body: JSON.stringify({ contactWaId, enabled, ...(enabled && conversationId && { conversationId }) })
     });
 }
+
+export function getFinanceSkillSummary(organizationId,year,signal){
+ if(typeof organizationId!=="string"||organizationId==="personal"||!/^[A-Za-z0-9_-]{1,128}$/.test(organizationId)||!Number.isInteger(year)||year<2020||year>2100)throw Error("Nieprawidłowy zakres raportu.");
+ return request("/api/organizations/"+encodeURIComponent(organizationId)+"/skills/finance-summary/"+year,{method:"GET",cache:"no-store",signal});
+}

@@ -6,6 +6,7 @@ import {ArrowLeft,Wallet,RefreshCw,Link2,ShieldCheck,FileText,
   AlertTriangle,ChevronLeft,ChevronRight,Users,FolderKanban} from "lucide-react";
 import Navbar from "../../../components/Navbar";
 import UserMenu from "../../../components/UserMenu";
+import FinanceSkillSummary from "./FinanceSkillSummary";
 import {
  getOrganizationFinanceStatus,linkOrganizationKsef,getOrganizationFinanceSummary,
  getOrganization,
@@ -25,6 +26,7 @@ const PAGE_SIZE=50;
 export default function CompanyFinancePage(){
  const {id}=useParams();
  const [status,setStatus]=useState(null);
+ const [skillScope,setSkillScope]=useState(null);
  const [companyName,setCompanyName]=useState("");
  const [isBankOwner,setIsBankOwner]=useState(false);
  const [summary,setSummary]=useState(null);
@@ -41,7 +43,7 @@ export default function CompanyFinancePage(){
  const [refresh,setRefresh]=useState(0);
  useEffect(()=>{
   if(!id)return;
-  let active=true;setLoading(true);setError("");setStatus(null);
+  let active=true;setLoading(true);setError("");setStatus(null);setSkillScope(null);
   setSummary(null);setDocuments([]);setProjects([]);setMembers([]);setHasMore(false);
   setAccountingProjects([]);
   Promise.all([getOrganizationFinanceStatus(id),getOrganization(id)]).then(async ([result,workspace])=>{
@@ -51,6 +53,7 @@ export default function CompanyFinancePage(){
    setIsBankOwner(workspace.data.role==="OWNER");
    const value=result?.data||{};
    setStatus(value);
+   setSkillScope({id:workspace.data.id,canView:value.canView===true&&value.linked===true});
    if(!value.linked||!value.canView){
     setSummary(null);setDocuments([]);setProjects([]);setMembers([]);setAccountingProjects([]);
     return;
@@ -65,7 +68,7 @@ export default function CompanyFinancePage(){
    const settled=await Promise.allSettled(queries);
    if(!active)return;
    if(settled.some(result=>result.status==="rejected"&&[401,403].includes(result.reason?.status))){
-    setStatus(null);throw Error("Brak dostępu do danych finansowych tej spółki.");
+    setStatus(null);setSkillScope(null);throw Error("Brak dostępu do danych finansowych tej spółki.");
    }
    if(settled.some(result=>result.status==="rejected"))setError("Część danych finansowych jest niedostępna.");
    const results=settled.map(result=>result.status==="fulfilled"?result.value:null);
@@ -115,6 +118,7 @@ export default function CompanyFinancePage(){
     <span>Kwoty na tej stronie są wartościami faktur, a nie potwierdzonymi wpływami lub wypływami bankowymi.
     Dane są wybierane po NIP spółki, dlatego dokumenty z niepełnym NIP mogą wymagać uzupełnienia w KSeF.</span>
    </div>
+   {!loading&&skillScope?.id===id&&skillScope.canView===true&&<FinanceSkillSummary key={JSON.stringify([id,refresh,page])} scope={skillScope} organizationId={id}/>}
    {status?.canView&&<Link href={"/company/"+encodeURIComponent(id)+"/finance/reports"}
     className="mt-5 flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-cyan-400/30 bg-gradient-to-r from-[#123b4b] to-[#19284c] p-5 hover:border-cyan-300/60">
     <span><strong className="block text-lg">Raport miesięczny i kwartalny KSeF</strong>

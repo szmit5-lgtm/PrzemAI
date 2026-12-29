@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import ProjectOverview from "./ProjectOverview";
+import { projectDocumentIndex } from "@/lib/projectDocumentIndex.mjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -99,6 +100,31 @@ function Files({ files, onDownload, empty }) {
   </ul>;
 }
 
+function ProjectDocuments({ panel, organizationId, investmentId, onDownload, busy }) {
+  const [query, setQuery] = useState("");
+  const files = projectDocumentIndex(panel, organizationId, investmentId, query);
+  return <div>
+    <p className="text-sm leading-6 text-slate-300">Dokumenty przypisane do tej inwestycji, w tym wgrane rysunki PDF. Wyszukuj po nazwie pliku, np. wpisując branżę lub numer rewizji, jeśli występuje w nazwie.</p>
+    <p className="mt-2 text-sm leading-6 text-amber-100">Brak rejestru rewizji, branż i zatwierdzeń. Data poniżej oznacza dodanie pliku, nie datę jego zatwierdzenia. Przed użyciem sprawdź obowiązującą wersję z projektantem.</p>
+    {files === null ? <p role="alert" className="mt-3 text-rose-200">Nie można potwierdzić dokumentów tej inwestycji.</p> : <>
+      <label className="mt-3 flex flex-col gap-1 text-sm font-semibold">Szukaj po nazwie
+        <input type="search" className={input + " w-full"} maxLength={255} value={query} onChange={event => setQuery(event.target.value)} />
+      </label>
+      <p role="status" className="mt-2 text-sm text-slate-300">{files.length} plików</p>
+      {!files.length ? <p className="mt-2 text-sm text-slate-300">{query.trim() ? "Brak plików pasujących do nazwy." : "Brak przypisanych dokumentów."}</p> :
+        <ul className="mt-2 divide-y divide-white/10">
+          {files.map(file => <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <div className="min-w-0 flex-1">
+              <strong className="block break-all text-sm">{file.name}</strong>
+              <p className="text-xs text-slate-300">{file.uploaded ? "Dodano: " + date.format(new Date(file.uploaded)) : "Brak daty dodania"}</p>
+            </div>
+            <button type="button" className={button} disabled={busy} onClick={() => onDownload(file)} aria-label={"Pobierz " + file.name}>Pobierz</button>
+          </li>)}
+        </ul>}
+    </>}
+  </div>;
+}
+
 function AttachRecords({ organizationId, investmentId, onAttached }) {
   const [kind, setKind] = useState("task");
   const [records, setRecords] = useState(null);
@@ -164,7 +190,14 @@ function InvestmentPanel({ organizationId, investmentId }) {
   useEffect(() => {
     const controller = new AbortController();
     getInvestmentPanel(organizationId, investmentId, controller.signal)
-      .then(({ data }) => { if (!controller.signal.aborted) setPanel(data); })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        if (data?.investment?.id !== investmentId || data.investment.organizationId !== organizationId) {
+          throw Error("Nie można potwierdzić dostępu do tej inwestycji.");
+        }
+        setLoadError("");
+        setPanel(data);
+      })
       .catch(error => {
         if (!controller.signal.aborted) {
           setPanel(null);
@@ -234,7 +267,7 @@ function InvestmentPanel({ organizationId, investmentId }) {
             {panel.investment.progress != null && <progress aria-label="Postęp prac" max="100" value={panel.investment.progress} className="w-full accent-cyan-400"/>}
           </div>
           <nav aria-label="Sekcje inwestycji" className="mt-3 flex flex-wrap gap-2">
-            {[["zadania", "Zadania"], ["dokumenty", "Dokumenty"], ["sprawozdania", "Sprawozdania"], ["finanse", "Finanse"]]
+            {[["zadania", "Zadania"], ["dokumenty", "Rysunki i dokumenty"], ["sprawozdania", "Sprawozdania"], ["finanse", "Finanse"]]
               .map(([id, label]) => <a key={id} className={button} href={"#" + id}>{label}</a>)}
           </nav>
         </header>
@@ -268,8 +301,8 @@ function InvestmentPanel({ organizationId, investmentId }) {
             </form>
           </Section>
           <div className="space-y-3">
-            <Section id="dokumenty" title="Dokumenty">
-              <Files files={panel.documents} onDownload={download} empty="Brak przypisanych dokumentów."/>
+            <Section id="dokumenty" title="Rysunki i dokumenty">
+              <ProjectDocuments panel={panel} organizationId={organizationId} investmentId={investmentId} onDownload={download} busy={busy}/>
             </Section>
             <Section id="sprawozdania" title="Sprawozdania">
               <Files files={panel.reports} onDownload={download} empty="Brak przypisanych sprawozdań."/>
