@@ -91,7 +91,7 @@ test("personal dashboard mounts no company components or generic links even afte
   assert.doesNotMatch(personal, /<Navbar|<CompanyBankSnapshot|<Metric|href="\/(finance|agents|tasks)/);
   assert.doesNotMatch(page, /getExecutiveDashboard|getAgents/);
   assert.match(page, /if\(!scopedId\)\{setCompanyFinance\(null\);setCompanyReport\(null\);return;\}/);
-  assert.match(userMenu, /if\(showTasks\)getTasks\(/);
+  assert.match(userMenu, /if\(canShowPersonalTasks\)getTasks\(/);
   assert.match(userMenu, /if\(onSelectCompany\)\{onSelectCompany\(id\);return;\}/);
   assert.match(userMenu, /removeItem\("przemai-primary-organization"\);\s*window\.location\.assign\("\/"\)/);
 });

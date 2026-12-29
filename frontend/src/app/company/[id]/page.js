@@ -11,6 +11,7 @@ import WhatsAppRoutineReplies from "./WhatsAppRoutineReplies";
 import CompanyTodayWhatsApp from "./CompanyTodayWhatsApp";
 import HeatPumpQuote from "./HeatPumpQuote";
 import CompanyDocuments from "./CompanyDocuments";
+import {rememberCompanySelection} from "@/lib/companyNavigation.mjs";
 import DocumentScopeSwitcher from "../../components/DocumentScopeSwitcher";
 import {
  getOrganizationWorkspace,createOrganizationTask,changeOrganizationTaskStatus,
@@ -73,7 +74,7 @@ function CompanyWorkspaceScope({id}){
    setDisplayName(company.displayName||company.name);
    setLogoUrl(company.logoUrl||"");
    setAccentColor(company.accentColor||"#8b5cf6");
-   localStorage.setItem("przemai-active-organization",id);
+   rememberCompanySelection(window.localStorage,id);
    if(["OWNER","ADMIN"].includes(company.role)){
     try{
      const result=await getOrganizationMembers(id);
@@ -167,7 +168,7 @@ function CompanyWorkspaceScope({id}){
  return <main className="min-h-screen min-w-0 overflow-x-clip bg-[#080e20] px-3 py-5 text-slate-50 sm:px-6 lg:px-8">
   <div className="mx-auto w-full max-w-7xl min-w-0">
    <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-600 bg-[#14223d] p-4">
-    <Link href="/company/setup" className="inline-flex items-center gap-2 text-sm font-bold text-violet-100"><ArrowLeft size={18}/> Wszystkie firmy</Link><UserMenu/>
+    <Link href={"/company/setup?firma="+encodeURIComponent(id)} className="inline-flex items-center gap-2 text-sm font-bold text-violet-100"><ArrowLeft size={18}/> Wszystkie firmy</Link><UserMenu/>
    </header>
    <Navbar/>
    {loading&&<p className="mt-7 text-sm text-slate-300">Otwieram przestrzeń firmy…</p>}

@@ -14,14 +14,12 @@ const uploader = read("frontend/src/app/company/[id]/CompanyDocuments.js");
 const api = read("api/routes/organizationDocumentRoutes.js");
 
 test("navbar routes Documents to selected company, not personal uploader", () => {
-  assert.match(nav, /const companyMatch =/);
-  assert.match(nav, /const documentsHref = companySegment/);
-  assert.match(nav, /organizationId \? "\/company\/" \+ encodeURIComponent\(organizationId\)/);
-  assert.match(nav, /link\.href === "\/document" && documentsHref !== "\/document"/);
-  assert.match(nav, /href: documentsHref, label: "Dokumenty spółki"/);
-  assert.match(root, /Navbar vertical organizationId=\{/);
-  assert.match(root, /Navbar organizationId=\{/);
-  assert.match(root, /\["OWNER","ADMIN"\]\.includes\(selectedOrg\?\.role\)/);
+  assert.match(nav, /companyIdFromPath\(pathname\)/);
+  assert.match(nav, /activeCompanyForId\(result\?\.data,requested\)/);
+  assert.match(nav, /companyNavDestination\(link\.href, scoped\?\.id, scoped\?\.role\)/);
+  assert.match(nav, /label = "Dokumenty spółki"/);
+  assert.match(root, /Navbar vertical organizationId=\{selectedOrg.id\}/);
+  assert.match(root, /Navbar organizationId=\{selectedOrg.id\}/);
 });
 
 test("personal page never suggests its upload belongs to the selected company", () => {

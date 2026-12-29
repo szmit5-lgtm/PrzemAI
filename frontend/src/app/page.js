@@ -8,6 +8,7 @@ import {Activity,ArrowUpRight,BarChart3,Bot,BriefcaseBusiness,
  RefreshCw,ShieldCheck,Wallet,Workflow,AlertCircle,Mail,TrendingUp,Calculator,ShoppingCart,MessageCircle,Search} from "lucide-react";
 import Navbar from "./components/Navbar";
 import {selectQuickProjects} from "@/lib/quickProjects.mjs";
+import {readCompanySelection,rememberCompanySelection,activeCompanyForId} from "@/lib/companyNavigation.mjs";
 import UserMenu from "./components/UserMenu";
 import CompanyBankSnapshot from "./components/CompanyBankSnapshot";
 import CompanyToday from "./components/CompanyToday";
@@ -87,7 +88,8 @@ function SimpleCompanyNavigation({organization}) {
     <Link href={base} prefetch={false} className={item}>Panel firmy i zespół</Link>
     {financeAllowed&&<Link href={base+"/bank"} prefetch={false} className={item}>Bank firmy</Link>}
     <Link href={base+"/documents"} prefetch={false} className={item}>Dokumenty spółki</Link>
-    <Link href="/company/setup" prefetch={false} className={item}>Zarządzaj spółkami</Link>
+    <Link href={base+"/sales"} prefetch={false} className={item}>Sprzedaż spółki</Link>
+    <Link href={"/company/setup?firma="+encodeURIComponent(organization.id)} prefetch={false} className={item}>Zarządzaj spółkami</Link>
     <Link href="/settings" prefetch={false} className={item}>Ustawienia konta</Link>
    </div>
   </details>
@@ -108,7 +110,7 @@ export default function HomePage() {
  const scopedId=selectedOrg?.id||"";
  const [companyFinanceState,setCompanyFinance]=useState(null);
  const [companyReportState,setCompanyReport]=useState(null);
- useEffect(()=>{try{setPrimaryCompany(window.localStorage.getItem("przemai-primary-organization")||"");}catch{}finally{setScopeReady(true);}},[]);
+ useEffect(()=>{try{setPrimaryCompany(readCompanySelection(window.localStorage));}catch{}finally{setScopeReady(true);}},[]);
  useEffect(()=>{try{setSimpleMode(window.localStorage.getItem("przemai-dashboard-mode")!=="full");}catch{}},[]);
  const switchMode=mode=>{setSimpleMode(mode);try{window.localStorage.setItem("przemai-dashboard-mode",mode?"simple":"full");}catch{}};
  useEffect(()=>{
@@ -116,7 +118,7 @@ export default function HomePage() {
   setOrganizationsError(false);
   getOrganizations().then(result=>{
    if(!Array.isArray(result?.data))throw Error("Nieprawidłowa lista firm");
-   if(active)setOrganizations(result.data);
+   if(active)setOrganizations(result.data.filter(o=>o.status==="ACTIVE"));
   }).catch(()=>{if(active){setOrganizations([]);setOrganizationsError(true);}});
   return()=>{active=false;};
  },[refresh]);
@@ -133,9 +135,9 @@ export default function HomePage() {
   return()=>{active=false;};
  },[scopedId,refresh]);
  const selectPrimaryCompany=id=>{
+  if(id&&!activeCompanyForId(organizations,id))return;
   setPrimaryCompany(id);
-  try{if(id)window.localStorage.setItem("przemai-primary-organization",id);
-   else {window.localStorage.removeItem("przemai-primary-organization");window.localStorage.removeItem("przemai-active-organization");}}catch{}
+  rememberCompanySelection(window.localStorage,id);
  };
  const currentFinance=selectedOrg&&companyFinanceState?.organizationId===scopedId&&companyFinanceState.revision===refresh?companyFinanceState:null;
  const currentReport=selectedOrg&&companyReportState?.organizationId===scopedId&&companyReportState.revision===refresh?companyReportState:null;
@@ -215,7 +217,7 @@ export default function HomePage() {
      <span>Przem<span className="text-violet-300">AI</span><span className="ml-1 text-sm text-violet-400">2.0</span><span className="block text-[10px] font-medium text-slate-400">Asystent biznesowy AI</span></span>
     </Link>
     <div className="mt-4 border-t border-white/10 pt-5">
-     <Navbar vertical organizationId={["OWNER","ADMIN"].includes(selectedOrg?.role) ? selectedOrg.id : null}/>
+     <Navbar vertical organizationId={selectedOrg.id}/>
     </div>
     <div className="mt-5 border-t border-white/10 pt-5">
      <p className="px-3 text-[11px] font-bold uppercase tracking-widest text-slate-400">Przestrzenie firm</p>
@@ -226,7 +228,7 @@ export default function HomePage() {
         <span className="min-w-0 truncate">{o.displayName||o.name}</span>
       </Link>)}
       {organizations.length===0&&<p className="px-3 text-xs leading-5 text-slate-400">Nie dodano jeszcze przestrzeni firmowej.</p>}
-      <Link href="/company/setup" className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-violet-300"><Plus size={15}/> Zarządzaj spółkami</Link>
+      <Link href={"/company/setup?firma="+encodeURIComponent(scopedId)} className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-violet-300"><Plus size={15}/> Zarządzaj spółkami</Link>
      </div>
     </div>
     <div className="mt-auto rounded-2xl border border-violet-400/20 bg-[#1a2545] p-4">
@@ -248,7 +250,7 @@ export default function HomePage() {
       <UserMenu showTasks={false} selectedCompany={scopedId} onSelectCompany={selectPrimaryCompany}/>
      </div>
     </header>
-    {simpleMode?<SimpleCompanyNavigation organization={selectedOrg}/>:<div className="lg:hidden"><Navbar organizationId={["OWNER","ADMIN"].includes(selectedOrg?.role) ? selectedOrg.id : null}/></div>}
+    {simpleMode?<SimpleCompanyNavigation organization={selectedOrg}/>:<div className="lg:hidden"><Navbar organizationId={selectedOrg.id}/></div>}
     <CompanyToday key={JSON.stringify([scopedId,selectedOrg.role,selectedOrg.status,refresh])} organization={selectedOrg}/>
     {quickProjects.length>0&&<section aria-labelledby="quick-projects-heading"
      className="mt-3 rounded-2xl border border-slate-600 bg-[#14223d] p-3 sm:px-4">
@@ -295,7 +297,7 @@ export default function HomePage() {
       <span className="mr-1 text-sm font-bold text-sky-100">Spółka:</span>
       <button type="button" aria-pressed={!primaryCompany} onClick={()=>selectPrimaryCompany("")} className={"min-h-11 rounded-xl px-3 text-xs font-semibold "+(!primaryCompany?"bg-violet-600 text-white":"bg-[#1e3252] text-slate-200")}>Konto osobiste</button>
       {organizations.map(o=><div key={o.id} className={"flex items-center min-w-0 max-w-full rounded-xl border "+(o.id===primaryCompany?"border-blue-700 bg-blue-700 text-white":"border-slate-600 bg-[#111e37]")}><button type="button" aria-pressed={o.id===primaryCompany} onClick={()=>selectPrimaryCompany(o.id)} className="flex min-h-11 items-center gap-2 px-3 text-xs font-semibold"><Building2 size={16} className="shrink-0"/><span className="min-w-0 break-words">{o.displayName||o.name}</span></button><Link href={"/company/"+encodeURIComponent(o.id)} aria-label={"Otwórz panel "+(o.displayName||o.name)} className="flex min-h-11 min-w-11 items-center justify-center border-l border-current/15 px-2"><ArrowUpRight aria-hidden="true" size={14}/></Link></div>)}
-      <Link href="/company/setup" className="ml-auto flex min-h-11 items-center gap-1 text-xs font-semibold text-sky-200"><Plus size={15}/> Spółki</Link>
+      <Link href={"/company/setup?firma="+encodeURIComponent(scopedId)} className="ml-auto flex min-h-11 items-center gap-1 text-xs font-semibold text-sky-200"><Plus size={15}/> Spółki</Link>
      </div>
      {selectedOrg&&<nav aria-label="Działania wybranej spółki" className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-600 pt-4 sm:grid-cols-3">
       <Link href={"/company/"+encodeURIComponent(selectedOrg.id)} prefetch={false} className="inline-flex min-h-11 items-center rounded-xl bg-[#1b365a] px-3 text-sm font-bold text-sky-100 hover:bg-[#24466e] focus-visible:outline-2 focus-visible:outline-sky-200">Panel firmy</Link>
@@ -380,7 +382,7 @@ export default function HomePage() {
      <SmallLink href="/agents" title="Agenci konta (osobno)" icon={Bot}/>
      <SmallLink href={companyHref+"/finance"} title="Finanse i KSeF" icon={Wallet}/>
      <SmallLink href={investmentHref} title="Projekty" icon={FolderKanban}/>
-     <SmallLink href="/agents/sales" title="Agent sprzedażowy konta" icon={Handshake}/>
+     <SmallLink href={companyHref+"/sales"} title="Sprzedaż spółki" icon={Handshake}/>
     </section>}
     {!simpleMode&&<div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-[#111c35] px-4 py-3 text-xs leading-5 text-slate-400">
      <Landmark size={17} className="shrink-0 text-slate-300"/>
@@ -393,7 +395,7 @@ export default function HomePage() {
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
        <SmallLink href={companyHref+"/finance"} title="Faktury KSeF" icon={FileText}/>
        <SmallLink href={companyHref+"/finance/reports"} title="Raport finansowy" icon={BarChart3}/>
-       <SmallLink href="/agents/sales" title="Agent sprzedażowy konta" icon={Handshake}/>
+       <SmallLink href={companyHref+"/sales"} title="Sprzedaż spółki" icon={Handshake}/>
        <SmallLink href={taskHref} title="Zadania spółki" icon={CheckCircle2}/>
       </div>
       <p className="mt-4 text-sm text-slate-300">Liczniki ogólnego konta nie dotyczą tej spółki. Otwórz jej zadania, aby zobaczyć właściwy zakres.</p>
@@ -409,7 +411,7 @@ export default function HomePage() {
       <p className="mt-3 text-xs text-slate-500">Asystent nie wysyła wiadomości ani nie wykonuje przelewów bez upoważnienia.</p>
      </Panel>
      <Panel className="p-4 sm:p-5">
-      <SectionTitle href="/company/setup" link="Panel grupy">Twoje spółki</SectionTitle>
+      <SectionTitle href={"/company/setup?firma="+encodeURIComponent(scopedId)} link="Panel grupy">Twoje spółki</SectionTitle>
       <label className="mt-3 block text-xs text-slate-400">Filtruj nazwy spółek
        <input value={companySearch} onChange={e=>setCompanySearch(e.target.value)} placeholder="Wpisz nazwę…"
         className="mt-1 block w-full rounded-xl border border-white/15 bg-[#0c1630] p-3 text-sm text-white"/>
@@ -425,10 +427,10 @@ export default function HomePage() {
      </Panel>
     </div>}
     {!simpleMode&&<div className="mt-4 flex flex-wrap gap-2">
-     <SmallLink href="/document" title="Dodaj dokument" icon={FileText}/>
+     <SmallLink href={companyHref+"/documents"} title="Dodaj dokument spółki" icon={FileText}/>
      <SmallLink href="/meeting" title="Nowe spotkanie" icon={Mic}/>
      <SmallLink href="/agents" title="Agenci konta (osobno)" icon={Bot}/>
-     <SmallLink href="/company/setup" title="Dodaj spółkę" icon={Plus}/>
+     <SmallLink href={"/company/setup?firma="+encodeURIComponent(scopedId)} title="Dodaj spółkę" icon={Plus}/>
     </div>
     }
     </div>
