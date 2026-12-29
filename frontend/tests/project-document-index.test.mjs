@@ -35,7 +35,8 @@ test("reports, malformed, duplicate or explicitly foreign records do not become 
 });
 test("existing user entry uses matched scoped panel and original scoped download; no new API",()=>{
  const page=readFileSync(new URL("../src/app/company/[id]/investments/[investmentId]/page.js",import.meta.url),"utf8");
- assert.match(page,/\["dokumenty", "Rysunki i dokumenty"\]/);
+ assert.match(page,/\["dokumenty","Projekt",FileText\]/);
+ assert.match(page,/id="dokumenty" title="Rysunki i dokumenty"/);
  assert.match(page,/projectDocumentIndex\(panel, organizationId, investmentId, query\)/);
  assert.match(page,/data\?\.investment\?\.id !== investmentId \|\| data\.investment\.organizationId !== organizationId/);
  assert.match(page,/downloadOrganizationDocument\(organizationId, file.id, investmentId\)/);

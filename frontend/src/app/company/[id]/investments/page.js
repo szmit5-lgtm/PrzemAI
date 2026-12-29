@@ -74,6 +74,8 @@ export default function CompanyInvestments() {
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [editId, setEditId] = useState("");
+  const [requestedProject,setRequestedProject]=useState("");
+  useEffect(()=>{const h=window.location.hash.slice(1);if(/^projekt-[A-Za-z0-9_-]{1,128}$/.test(h))setRequestedProject(h.slice(8));},[id]);
   useEffect(() => {
     if (!id) return;
     let active = true;
@@ -92,6 +94,7 @@ export default function CompanyInvestments() {
     return ()=>{active=false;};
   },[id,refresh]);
   const canEdit = ["OWNER","ADMIN"].includes(company?.role);
+  useEffect(()=>{if(canEdit&&membersLoaded&&items.some(p=>p.id===requestedProject&&p.organizationId===id)){setAssignmentId(requestedProject);document.getElementById("projekt-"+requestedProject)?.scrollIntoView({block:"center"});}},[canEdit,membersLoaded,requestedProject,id,items]);
   async function create(e) {
     e.preventDefault();
     if (busy) return;
@@ -151,12 +154,12 @@ export default function CompanyInvestments() {
           <button type="button" onClick={()=>setRefresh(n=>n+1)} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/20 px-4 text-sm"><RefreshCw size={16}/> Odśwież</button>
         </div>
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          {items.map(item=><article key={item.id} className="min-w-0 rounded-2xl border border-white/10 bg-[#111c35] p-5">
+          {items.map(item=><article key={item.id} id={"projekt-"+item.id} className="min-w-0 rounded-2xl border border-white/10 bg-[#111c35] p-5">
             <div className="flex items-center gap-3"><span className="rounded-xl bg-cyan-500/15 p-3 text-cyan-300"><Building2 size={22}/></span>
-              <div className="min-w-0"><h2 className="break-words text-xl font-bold"><Link className="hover:underline" href={"/company/"+encodeURIComponent(id)+"/investments/"+encodeURIComponent(item.id)}>{item.name}</Link></h2><p className="mt-1 text-xs text-slate-400">Status: {statusLabels[item.status]||"Nie określono"}</p></div>
+              <div className="min-w-0"><h2 className="break-words text-xl font-bold">{item.name}</h2><p className="mt-1 text-xs text-slate-400">Status: {statusLabels[item.status]||"Nie określono"}</p></div>
             </div>
             <Link className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-cyan-300 px-4 font-bold text-slate-950"
-              href={"/company/"+encodeURIComponent(id)+"/investments/"+encodeURIComponent(item.id)}>Koszty i decyzje</Link>
+              href={"/company/"+encodeURIComponent(id)+"/investments/"+encodeURIComponent(item.id)}>Otwórz projekt</Link>
             {item.description&&<p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-slate-300">{item.description}</p>}
             {item.progress!=null&&<div className="mt-4">
               <div className="flex justify-between text-xs"><span>Postęp potwierdzony przez zespół</span><strong>{item.progress}%</strong></div>
