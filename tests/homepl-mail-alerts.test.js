@@ -52,7 +52,11 @@ test("mail agent is owner-gated and persists alerts without sending outgoing ema
  const financial=fs.readFileSync(path.join(__dirname,"../agents/financial/FinancialAgent.js"),"utf8");
  const connector=fs.readFileSync(path.join(__dirname,"../connectors/mail/HomePlMailConnector.js"),"utf8");
  const routes=fs.readFileSync(path.join(__dirname,"../api/routes/agentRoutes.js"),"utf8");
- const ui=fs.readFileSync(path.join(__dirname,"../frontend/src/app/agents/mail/alerts/page.js"),"utf8");
+ const ui=fs.readFileSync(path.join(__dirname,"../frontend/src/app/components/DekonicaMailAlerts.js"),"utf8");
+ const legacyUi=fs.readFileSync(path.join(__dirname,"../frontend/src/app/agents/mail/alerts/page.js"),"utf8");
+ const companyUi=fs.readFileSync(path.join(__dirname,"../frontend/src/app/company/[id]/communication/mail/page.js"),"utf8");
+ assert.match(legacyUi,/<DekonicaMailAlerts\/>/);
+ assert.match(companyUi,/<DekonicaMailAlerts key=\{id\} company=\{company\}/);
  const agentUi=fs.readFileSync(path.join(__dirname,"../frontend/src/app/agents/[key]/page.js"),"utf8");
  assert.match(financial,/canSyncMailIntegration\(userId, integration\)/);
  assert.match(financial,/classifyMailAlert\(message\)/);
