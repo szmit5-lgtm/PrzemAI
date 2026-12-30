@@ -33,6 +33,8 @@ model User {
   linkedOrganizationFinances OrganizationFinanceLink[]
   telegramChatSelections TelegramChatSelection[]
   telegramChatReceipts TelegramChatReceipt[]
+  organizationMailAccounts OrganizationMailAccount[]
+  mailSetupAttemptBuckets MailSetupAttemptBucket[]
 }
 
 model History {
@@ -352,6 +354,7 @@ model Organization {
   whatsappMessages WhatsAppMessage[]
   documents OrganizationDocument[]
   investments OrganizationInvestment[]
+  mailAccounts OrganizationMailAccount[]
 
   @@index([status])
 }
@@ -613,4 +616,34 @@ model WhatsAppOutbound {
   status String @default("CLAIMED")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// Credentials scoped to the connecting owner and company; not exposed via
+// legacy Integration.config or any user-level history endpoint.
+model OrganizationMailAccount {
+  id             String   @id @default(cuid())
+  organizationId String
+  ownerUserId    String
+  email          String   @db.VarChar(254)
+  imapHost       String   @db.VarChar(80)
+  credential     String?  @db.Text
+  state          String   @default("CONNECTED")
+  revision       Int      @default(1)
+  testedAt       DateTime
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  owner          User @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  @@unique([organizationId, ownerUserId, email])
+  @@index([organizationId, ownerUserId, state])
+}
+
+// Durable per-user time-bucket counter. No mailbox addresses or secrets.
+model MailSetupAttemptBucket {
+  userId String
+  bucket DateTime
+  count  Int @default(0)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([userId, bucket])
+  @@index([bucket])
 }

@@ -22,8 +22,11 @@ def run(browser,w,h):
     if not org:return route.fulfill(status=403,json={"success":False})
     if not rest:data=org
     elif rest=="workspace":data={"company":org,"tasks":[]}
+    elif rest=="mail/setup":data={"ready":False,"domains":[],"accounts":[],"provider":"HOME_PL","mode":"READ_ONLY"}
     else:data=[]
     result={"success":True,"data":data}
+   elif p.endswith("/mail/setup"):
+    result={"success":True,"data":{"ready":False,"domains":[],"accounts":[],"provider":"HOME_PL","mode":"READ_ONLY"}}
    elif p=="/api/agents/mail/status":
     if denied:return route.fulfill(status=403,json={"success":False,"error":"Nie masz dostępu do poczty Dekonica."})
     result={"success":True,"data":{"mailbox":"office@dekonica.com","state":"DISABLED","enabled":False,"integrationId":"fixture-mail","agentEnabled":True,"savedAlerts":0}}
@@ -61,12 +64,14 @@ def run(browser,w,h):
  expect(p.get_by_role("button",name="Włącz monitorowanie poczty")).to_have_count(0)
  if w==1280:p.screenshot(path="poczta-brak-dostepu-test.png")
  before=len([x for x in calls if x[1].startswith("/api/agents/mail/")])
- for org in (B,C):
-  p.goto(BASE+"/company/"+org["id"]+"/communication")
-  expect(p.get_by_role("heading",name="Telegram i WhatsApp",exact=True)).to_be_visible(timeout=20000)
-  expect(p.get_by_role("link",name="Poczta",exact=True)).to_have_count(0)
-  p.goto(BASE+"/company/"+org["id"]+"/communication/mail")
-  expect(p.get_by_text("Nie można potwierdzić dostępu do ustawień poczty tej spółki.")).to_be_visible()
+ p.goto(BASE+"/company/"+B["id"]+"/communication")
+ expect(p.get_by_role("link",name="Poczta",exact=True)).to_be_visible(timeout=20000)
+ p.get_by_role("link",name="Poczta",exact=True).click()
+ expect(p.get_by_role("button",name="Dodaj konto")).to_be_disabled()
+ expect(p.get_by_text("Konfigurator wymaga aktywacji",exact=False)).to_be_visible()
+ expect(p.get_by_role("button",name="Włącz monitorowanie poczty")).to_have_count(0)
+ p.goto(BASE+"/company/"+C["id"]+"/communication/mail")
+ expect(p.get_by_text("Nie można potwierdzić dostępu do ustawień poczty tej spółki.")).to_be_visible()
  assert len([x for x in calls if x[1].startswith("/api/agents/mail/")])==before
  assert not [x for x in calls if x[0]!="GET"]
  assert not errors,errors

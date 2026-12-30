@@ -795,3 +795,21 @@ export function getFinanceSkillSummary(organizationId,year,signal){
  if(typeof organizationId!=="string"||organizationId==="personal"||!/^[A-Za-z0-9_-]{1,128}$/.test(organizationId)||!Number.isInteger(year)||year<2020||year>2100)throw Error("Nieprawidłowy zakres raportu.");
  return request("/api/organizations/"+encodeURIComponent(organizationId)+"/skills/finance-summary/"+year,{method:"GET",cache:"no-store",signal});
 }
+
+// New company mailbox setup. No credentials in URL, browser storage or logs.
+const companyMailBase=id=>"/api/organizations/"+encodeURIComponent(id)+"/mail";
+export async function getCompanyMailSetup(id,signal){
+ return request(companyMailBase(id)+"/setup",{cache:"no-store",signal});
+}
+export async function testCompanyMail(id,input,signal){
+ return request(companyMailBase(id)+"/test",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input),cache:"no-store",signal});
+}
+export async function connectCompanyMail(id,input,signal){
+ return request(companyMailBase(id)+"/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input),cache:"no-store",signal});
+}
+export async function getCompanyMailInbox(id,accountId,signal){
+ return request(companyMailBase(id)+"/"+encodeURIComponent(accountId)+"/inbox",{cache:"no-store",signal});
+}
+export async function disconnectCompanyMail(id,accountId,signal){
+ return request(companyMailBase(id)+"/"+encodeURIComponent(accountId)+"/disconnect",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmDisconnect:true}),cache:"no-store",signal});
+}

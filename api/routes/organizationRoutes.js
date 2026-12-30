@@ -25,6 +25,9 @@ router.use("/:id/documents", verifyToken, organizationDocumentRoutes);
 // Owner-uploaded bank files: saved to the correct company without asking for statement fields.
 const organizationBankFileRoutes=require("./organizationBankFileRoutes");
 router.use("/:id/bank/files", verifyToken, organizationBankFileRoutes);
+// Separate owner-scoped encrypted HOME.PL setup, fail-closed until enabled.
+const {createOrganizationMailRouter}=require("./organizationMailRoutes");
+router.use("/:id/mail",verifyToken,createOrganizationMailRouter());
 
 router.get("/:id/bank/summary", verifyToken, async (req,res)=>{
  res.set("Cache-Control","private, no-store");
