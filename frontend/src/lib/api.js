@@ -754,15 +754,22 @@ export async function createTelegramLinkCode(){
 }
 
 
-export async function listRecentCompanyWhatsApp(organizationId, { signal } = {}) {
+export async function listRecentCompanyWhatsApp(organizationId, { signal, contact = null } = {}) {
     if (typeof organizationId !== "string" || !organizationId.trim()) {
         throw new Error("Wybierz firmę.");
     }
+    if (contact !== null && (typeof contact !== "string" || !/^\d{6,20}$/.test(contact))) {
+        throw new Error("Nieprawidłowy numer kontaktu.");
+    }
     const result = await request(
-        "/api/whatsapp/organizations/" + encodeURIComponent(organizationId) + "/messages?limit=25",
+        "/api/whatsapp/organizations/" + encodeURIComponent(organizationId) + "/messages?limit=100" +
+            (contact ? "&contact=" + encodeURIComponent(contact) : ""),
         { method: "GET", signal, cache: "no-store" }
     );
-    if (result?.success !== true || !Array.isArray(result.data)) {
+    if (result?.success !== true || !Array.isArray(result.data) || result.data.length > 100 ||
+        result.data.some(row => !row || typeof row.id !== "string" || !row.id ||
+            (contact && row.contactWaId !== contact)) ||
+        new Set(result.data.map(row => row.id)).size !== result.data.length) {
         throw new Error("Nieprawidłowa odpowiedź skrzynki WhatsApp.");
     }
     return result.data;
