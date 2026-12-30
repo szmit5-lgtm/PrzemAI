@@ -4,10 +4,11 @@ import Link from "next/link";
 import {useParams} from "next/navigation";
 import {ArrowLeft,Building2,CheckCircle2,Clock3,ExternalLink,
  Globe2,Plus,RefreshCw,ShieldCheck,Users,Wallet,Copy,Check,
- AlertTriangle,Palette,BriefcaseBusiness,FileText} from "lucide-react";
+ AlertTriangle,Palette,BriefcaseBusiness,FileText,Mail,ArrowRight} from "lucide-react";
 import Navbar from "../../components/Navbar";
 import UserMenu from "../../components/UserMenu";
 import CompanyDocuments from "./CompanyDocuments";
+import {companyMailHref} from "@/lib/communicationAccess.mjs";
 import {rememberCompanySelection} from "@/lib/companyNavigation.mjs";
 import DocumentScopeSwitcher from "../../components/DocumentScopeSwitcher";
 import {
@@ -176,8 +177,15 @@ function CompanyWorkspaceScope({id}){
      <p className="text-sm font-bold text-sky-200">Dzień dobry</p>
      <h1 id="company-welcome-title" className="mt-2 text-3xl font-bold tracking-tight text-slate-50 sm:text-4xl">Co chcesz dziś załatwić?</h1>
      <p className="mt-3 max-w-xl text-sm leading-6 text-slate-200">Sprawdź zadania i sprawy firmy albo przejdź do asystenta.</p>
-     <Link href={"/chat?firma="+encodeURIComponent(id)} prefetch={false} aria-describedby="company-chat-handoff" className="mt-5 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-blue-700 px-5 text-sm font-bold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200 sm:w-auto">Zapytaj PrzemAI</Link>
+     <div className="mt-5 flex flex-wrap items-center gap-3">
+     <Link href={"/chat?firma="+encodeURIComponent(id)} prefetch={false} aria-describedby="company-chat-handoff" className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-blue-700 px-5 text-sm font-bold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200 sm:w-auto">Zapytaj PrzemAI</Link>
+      {companyMailHref(org)&&<Link href={companyMailHref(org)} prefetch={false}
+       className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-amber-300/50 bg-[#3b3020] px-5 text-sm font-bold text-amber-100 hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200 sm:w-auto">
+       <Mail size={20} aria-hidden="true"/> Poczta <ArrowRight size={17} aria-hidden="true"/>
+      </Link>}
+     </div>
      <p id="company-chat-handoff" className="mt-2 text-xs leading-5 text-slate-300">Otworzysz rozmowę w zakresie <strong>{org.displayName||org.name}</strong>. Nic nie zostanie wysłane automatycznie.</p>
+     {companyMailHref(org)?<p className="mt-2 text-xs text-amber-100">Poczta: konfiguracja i monitoring · dostęp do skrzynki wymaga weryfikacji.</p>:org.slug?.toLowerCase()==="dekonica"?<p className="mt-2 text-xs text-slate-400">Poczta firmowa: konfiguracja dostępna dla uprawnionego właściciela.</p>:null}
     </section>
     <section className="mt-4 min-w-0 overflow-hidden rounded-3xl border border-slate-600 bg-gradient-to-br from-[#1a2c4c] to-[#101c33] p-4 sm:p-7">
      <div className="flex min-w-0 flex-wrap items-center gap-4">
@@ -213,22 +221,13 @@ function CompanyWorkspaceScope({id}){
        <Wallet size={18} aria-hidden="true"/> Finanse i KSeF · sprawdź dostęp
       </Link>
      </div>
-     <details className="mt-3 rounded-xl border border-slate-500 p-3">
-      <summary className="min-h-11 cursor-pointer rounded-lg py-2 text-sm font-bold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">Poczta firmowa</summary>
-      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-       {isOwner&&org.slug?.toLowerCase()==="dekonica"?<div className="rounded-xl border border-slate-500 p-3">
-        <p className="text-sm font-bold text-slate-50">HOME.PL · dostęp niepotwierdzony</p>
-        <p className="mt-1 text-xs leading-5 text-slate-300">Panel sprawdza uprawnienie do poczty Dekoniki i może przygotować domyślne ustawienia. Samo otwarcie nie włącza monitoringu ani wysyłki.</p>
-        <Link href="/agents/mail/alerts" prefetch={false} className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-slate-500 px-3 text-sm font-semibold text-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-200">Otwórz ustawienia poczty</Link>
-       </div>:<p className="rounded-xl border border-slate-500 px-3 py-2 text-sm text-slate-300">HOME.PL: brak potwierdzonego skrótu poczty dla tej roli lub spółki.</p>}
-      </div>
-     </details>
+
      {isOwner&&<Link href={"/company/"+encodeURIComponent(id)+"/bank"} prefetch={false}
       className="mt-3 flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-slate-500 bg-[#1b365a] px-3 text-sm font-semibold text-slate-50 hover:bg-[#24466e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200">
       <Wallet size={18} aria-hidden="true"/> Rachunki bankowe · dodaj wyciąg (nie podłącza banku)
      </Link>}
     </nav>
-    <p className="mt-4 text-xs text-slate-400">Wyceny znajdują się w module Sprzedaż. Telegram i WhatsApp otworzysz przez chmurkę komunikacji.</p>
+    <p className="mt-4 text-xs text-slate-400">Wyceny znajdują się w module Sprzedaż. Telegram, WhatsApp i dostępna poczta firmowa są w chmurce komunikacji.</p>
     <section aria-label="Pulpit firmy" className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
      {[
       {label:"Otwarte zadania",value:openTasks.length,detail:"Do realizacji",icon:BriefcaseBusiness},

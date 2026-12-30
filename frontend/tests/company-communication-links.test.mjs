@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import {communicationAccess} from "../src/lib/communicationAccess.mjs";
+import {communicationAccess,companyMailHref} from "../src/lib/communicationAccess.mjs";
 import {companyNavDestination} from "../src/lib/companyNavigation.mjs";
 const read=path=>fs.readFileSync(new URL("../src/app/"+path,import.meta.url),"utf8");
 const page=read("company/[id]/page.js");
@@ -13,13 +13,13 @@ const route=read("company/[id]/communication/page.js");
 const personal=read("communication/page.js");
 test("visible communication cards and honest pending status",()=>{
  assert.doesNotMatch(nav,/<CommunicationOverview|href="\/agents\/telegram"/);
- assert.match(page,/Telegram i WhatsApp otworzysz przez chmurkę komunikacji/);
+ assert.match(page,/Telegram, WhatsApp i dostępna poczta firmowa są w chmurce komunikacji/);
  assert.match(overview,/name:"Telegram"/);
  assert.match(overview,/name:"WhatsApp"/);
  assert.match(hub,/Połączenie niepotwierdzone/);
  assert.match(hub,/Połączenie z numerem niepotwierdzone/);
- assert.match(nav,/HOME.PL · dostęp niepotwierdzony/);
- assert.match(nav,/Samo otwarcie nie włącza monitoringu ani wysyłki/);
+ assert.match(page,/Poczta/);
+ assert.match(page,/dostęp do skrzynki wymaga weryfikacji/);
  assert.doesNotMatch(hub,/Połączono|automatyczna wysyłka jest aktywna/);
 });
 test("company communication roles and scope guard",()=>{
@@ -38,17 +38,34 @@ test("company communication roles and scope guard",()=>{
  assert.match(route,/<CompanyCommunicationScope key=\{id\}/);
  assert.match(personal,/<CommunicationHub\/>/);
  assert.doesNotMatch(personal,/getOrganization|CompanyTodayWhatsApp/);
- assert.match(nav,/isOwner&&org.slug\?\.toLowerCase\(\)==="dekonica"\?<div/);
+ assert.match(page,/companyMailHref\(org\)&&<Link/);
  assert.match(nav,/isOwner&&<Link href=\{"\/company\/"\+encodeURIComponent\(id\)\+"\/bank"\}/);
  assert.match(page,/const org=scopedData\?\.company/);
  assert.match(page,/data.payload\?\.company\?\.id===id/);
 });
 test("no auto-fetch of mail status or credential generation from navigation",()=>{
  for(const s of [page,hub,overview,route,personal])assert.doesNotMatch(s,/getHomePlMailStatus|createTelegramLinkCode|setIntegrationEnabled|setWhatsAppRoutineReplies|sendChatReportToTelegram/);
- assert.match(nav,/href="\/agents\/mail\/alerts" prefetch=\{false\}/);
+ assert.match(page,/href=\{companyMailHref\(org\)\} prefetch=\{false\}/);
  assert.match(settings,/Ten ekran nie potwierdza połączenia Telegrama/);
  assert.match(read("agents/telegram/page.js"),/redirect\("\/communication#telegram"\)/);
  assert.equal(companyNavDestination("/communication","A","OWNER"),"/company/A/communication");
  assert.equal(companyNavDestination("/communication","B","ADMIN"),"/company/B/communication");
  assert.equal(companyNavDestination("/communication","","OWNER"),"/communication");
+});
+
+test("visible home.pl shortcut is limited to the selected active Dekonica owner",()=>{
+ const owner={id:"A",role:"OWNER",status:"ACTIVE",slug:"dekonica"};
+ assert.equal(companyMailHref(owner),"/company/A/communication/mail");
+ for(const bad of [{...owner,role:"ADMIN"},{...owner,role:"MEMBER"},{...owner,slug:"deherus"},{...owner,status:"DISABLED"},{...owner,id:"A/B"},null])assert.equal(companyMailHref(bad),null);
+ assert.match(hub,/companyMailHref\(company\)/);
+ assert.match(hub,/Poczta/);
+ const main=read("company/[id]/communication/mail/page.js");
+ assert.match(main,/result.data\?\.id!==id/);
+ assert.match(main,/communicationAccess\(result.data\).mailSetup/);
+ assert.match(main,/if\(company\)return <DekonicaMailAlerts/);
+ assert.doesNotMatch(main,/getHomePlMailStatus|setIntegrationEnabled/);
+ const panel=read("components/DekonicaMailAlerts.js");
+ assert.match(panel,/getHomePlMailStatus/);
+ assert.match(panel,/window.confirm/);
+ assert.match(panel,/Przycisk włączenia monitoringu pojawi się po potwierdzeniu uprawnienia/);
 });

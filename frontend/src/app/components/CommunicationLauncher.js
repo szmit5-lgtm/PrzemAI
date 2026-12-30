@@ -2,9 +2,10 @@
 import {useEffect,useRef,useState} from "react";
 import {usePathname,useSearchParams} from "next/navigation";
 import Link from "next/link";
-import {MessageCircle,Send,X,ArrowRight} from "lucide-react";
+import {MessageCircle,Send,X,ArrowRight,Mail} from "lucide-react";
 import {getOrganizations} from "@/lib/api";
 import {activeCompanyForId} from "@/lib/companyNavigation.mjs";
+import {companyMailHref} from "@/lib/communicationAccess.mjs";
 import {communicationLauncherScope} from "@/lib/communicationLauncherScope.mjs";
 
 const panelId="communication-launcher-panel";
@@ -64,6 +65,7 @@ export default function CommunicationLauncher(){
  const pending=scope?.kind==="company"&&!current;
  const unavailable=scope?.kind==="unavailable"||(scope?.kind==="company"&&current&&!current.company);
  const company=current?.company;
+ const mailHref=companyMailHref(company);
  const base=company?"/company/"+encodeURIComponent(company.id)+"/communication":"/communication";
  const linksAllowed=visible&&!pending&&!unavailable;
  const bottom=pathname==="/chat"?"bottom-[calc(150px+env(safe-area-inset-bottom))]":"bottom-[calc(88px+env(safe-area-inset-bottom))]";
@@ -85,6 +87,9 @@ export default function CommunicationLauncher(){
       <Link href={base+"#whatsapp"} prefetch={false} onClick={()=>close()} className="flex min-h-14 items-center gap-3 rounded-2xl border border-emerald-400/40 bg-[#143e3b] px-3 py-2 text-emerald-100 focus-visible:outline-2 focus-visible:outline-white">
        <MessageCircle size={23} className="shrink-0" aria-hidden="true"/><span className="min-w-0 flex-1"><strong className="block">WhatsApp</strong><span className="block text-xs">{company?"Konfiguracja i podgląd":"Informacje o połączeniu"}</span></span><ArrowRight size={16} aria-hidden="true"/>
       </Link>
+      {mailHref&&<Link href={mailHref} prefetch={false} onClick={()=>close()} className="flex min-h-14 items-center gap-3 rounded-2xl border border-amber-300/50 bg-[#3b3020] px-3 py-2 text-amber-100 focus-visible:outline-2 focus-visible:outline-white">
+       <Mail size={23} className="shrink-0" aria-hidden="true"/><span className="min-w-0 flex-1"><strong className="block">Poczta</strong><span className="block text-xs">Konfiguracja i monitoring</span></span><ArrowRight size={16} aria-hidden="true"/>
+      </Link>}
      </div>
      <p className="mt-3 text-xs leading-5 text-slate-400">Tu otworzysz właściwe centrum komunikacji. Stan połączeń sprawdzisz w osobnych panelach.</p>
     </>}

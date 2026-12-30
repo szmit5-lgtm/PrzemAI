@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
-import {MessageCircle,Send,ShieldCheck,CheckCircle2,Clock3} from "lucide-react";
+import {MessageCircle,Send,ShieldCheck,CheckCircle2,Clock3,Mail,ArrowRight} from "lucide-react";
 import CompanyTodayWhatsApp from "../company/[id]/CompanyTodayWhatsApp";
 import WhatsAppRoutineReplies from "../company/[id]/WhatsAppRoutineReplies";
-import {communicationAccess} from "@/lib/communicationAccess.mjs";
+import {communicationAccess,companyMailHref} from "@/lib/communicationAccess.mjs";
 
 const stepClass="flex gap-3 min-w-0";
 function Step({number,children}){
@@ -14,18 +14,24 @@ function Notice({children}){
 }
 export default function CommunicationHub({company=null}){
  const access=communicationAccess(company);
+ const mailHref=companyMailHref(company);
  const companyName=company?.displayName||company?.name;
  const setupHref=company?"/company/setup?firma="+encodeURIComponent(company.id):"/company/setup";
  return <section className="mt-5">
   <div className="rounded-3xl border border-slate-600 bg-[#14223d] p-5 sm:p-7">
    <p className="text-xs font-bold uppercase tracking-widest text-sky-200">Centrum komunikacji · {companyName||"Konto osobiste"}</p>
    <h1 className="mt-2 text-3xl font-bold text-white sm:text-4xl">Telegram i WhatsApp</h1>
-   <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-200">Dwa oddzielne kanały. Tutaj dowiesz się, jak je połączyć, gdzie sprawdzić wiadomości i czego jeszcze potrzeba. Samo otwarcie tego ekranu nie łączy kont ani nie wysyła wiadomości.</p>
+   <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-200">Tutaj sprawdzisz konfigurację komunikatorów i dostępnej poczty firmowej. Samo otwarcie tego ekranu nie łączy kont ani nie wysyła wiadomości.</p>
    <div className="mt-4 flex flex-wrap gap-2">
     <a href="#telegram" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sky-400/40 bg-[#123255] px-4 font-bold text-sky-100"><Send size={18} aria-hidden="true"/> Telegram</a>
     <a href="#whatsapp" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-400/40 bg-[#143e3b] px-4 font-bold text-emerald-100"><MessageCircle size={18} aria-hidden="true"/> WhatsApp</a>
+    {mailHref&&<Link href={mailHref} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-amber-300/50 bg-[#3b3020] px-4 font-bold text-amber-100 hover:brightness-125 focus-visible:outline-2 focus-visible:outline-white"><Mail size={18} aria-hidden="true"/> Poczta <ArrowRight size={16} aria-hidden="true"/></Link>}
    </div>
   </div>
+  {mailHref&&<div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/35 bg-[#302b22] p-4 text-amber-100">
+   <div><p className="font-bold">Poczta firmowa · office@dekonica.com</p><p className="mt-1 text-sm">Dostęp do skrzynki i stan monitoringu zostaną sprawdzone po otwarciu ustawień. Samo otwarcie niczego nie wysyła.</p></div>
+  </div>}
+  {company?.slug?.toLowerCase?.()==="dekonica"&&!mailHref&&<p className="mt-4 rounded-xl border border-slate-500 p-3 text-sm text-slate-300">Poczta firmowa: konfiguracja jest dostępna dla uprawnionego właściciela Dekoniki.</p>}
   <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-2">
    <section id="telegram" aria-labelledby="telegram-heading" className="scroll-mt-4 min-w-0 rounded-3xl border border-sky-400/40 bg-[#112a49] p-5 sm:p-6">
     <div className="flex items-center gap-3">
