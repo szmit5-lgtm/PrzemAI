@@ -4,6 +4,7 @@ import Link from "next/link";
 import {ArrowLeft,Mail,RefreshCw,CheckCircle2,AlertTriangle,Clipboard} from "lucide-react";
 import Navbar from "./Navbar";
 import UserMenu from "./UserMenu";
+import CompanyMailSetup from "./CompanyMailSetup";
 import {getHomePlMailAlerts,getHomePlMailStatus,markHomePlMailAlertReviewed,setIntegrationEnabled} from "@/lib/api";
 
 const label={PAYMENT_DEMAND:"Wezwanie do zapłaty",PAYMENT_REMINDER:"Przypomnienie o płatności",
@@ -15,6 +16,7 @@ function date(value){
 }
 export default function DekonicaMailAlerts({company=null}){
  const backHref=company?"/company/"+encodeURIComponent(company.id)+"/communication":"/agents/mail";
+ const legacy=!company||company.slug?.toLowerCase()==="dekonica";
  const [items,setItems]=useState([]);
  const [mailStatus,setMailStatus]=useState(null);
  const [mailStatusError,setMailStatusError]=useState("");
@@ -24,6 +26,7 @@ export default function DekonicaMailAlerts({company=null}){
  const [busy,setBusy]=useState("");
  const [refresh,setRefresh]=useState(0);
  useEffect(()=>{
+  if(!legacy)return;
   let active=true;setLoading(true);setError("");
   Promise.allSettled([getHomePlMailAlerts(),getHomePlMailStatus()]).then(([alerts,status])=>{
    if(!active)return;
@@ -33,7 +36,7 @@ export default function DekonicaMailAlerts({company=null}){
    else{setMailStatus(null);setMailStatusError(status.reason?.message||"Brak danych synchronizacji.");}
   }).finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;};
- },[refresh]);
+ },[refresh,legacy]);
  async function changeMonitoring(){
   if(busy||!mailStatus?.integrationId)return;
   const next=!mailStatus.enabled;
@@ -59,9 +62,11 @@ export default function DekonicaMailAlerts({company=null}){
   <div className="mx-auto max-w-6xl">
    <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#111c35] p-4">
     <Link href={backHref} prefetch={false} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-cyan-200">
-     <ArrowLeft size={18}/> {company?"Komunikacja · Dekonica":"Agent Poczty"}
+     <ArrowLeft size={18}/> {company?"Komunikacja · "+(company.displayName||company.name):"Agent Poczty"}
     </Link><UserMenu/>
    </header><Navbar/>
+   {company&&<CompanyMailSetup key={company.id} company={company}/>}
+   {legacy&&<>
    <section className="mt-5 rounded-2xl border border-cyan-400/20 bg-gradient-to-r from-[#15364a] to-[#231a45] p-5 sm:p-7">
     <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-cyan-200"><Mail size={16}/> office@dekonica.com</p>
     <h1 className="mt-2 text-2xl font-black sm:text-3xl">Ważne wiadomości i szkice odpowiedzi</h1>
@@ -126,6 +131,7 @@ export default function DekonicaMailAlerts({company=null}){
      className="mt-2 w-full rounded-xl border border-white/15 bg-[#09162b] p-3 text-sm leading-6 text-slate-100"/>
     <p className="mt-2 text-xs text-slate-400">Szkic nie stanowi potwierdzenia zobowiązania ani terminu zapłaty. Przed wysyłką należy sprawdzić dokumenty.</p>
    </article>)}</div>
+   </>}
   </div>
  </main>;
 }

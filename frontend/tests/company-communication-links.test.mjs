@@ -53,10 +53,11 @@ test("no auto-fetch of mail status or credential generation from navigation",()=
  assert.equal(companyNavDestination("/communication","","OWNER"),"/communication");
 });
 
-test("visible home.pl shortcut is limited to the selected active Dekonica owner",()=>{
+test("visible mail shortcut is limited to selected active company owners",()=>{
  const owner={id:"A",role:"OWNER",status:"ACTIVE",slug:"dekonica"};
  assert.equal(companyMailHref(owner),"/company/A/communication/mail");
- for(const bad of [{...owner,role:"ADMIN"},{...owner,role:"MEMBER"},{...owner,slug:"deherus"},{...owner,status:"DISABLED"},{...owner,id:"A/B"},null])assert.equal(companyMailHref(bad),null);
+ assert.equal(companyMailHref({...owner,slug:"deherus"}),"/company/A/communication/mail");
+ for(const bad of [{...owner,role:"ADMIN"},{...owner,role:"MEMBER"},{...owner,status:"DISABLED"},{...owner,id:"A/B"},null])assert.equal(companyMailHref(bad),null);
  assert.match(hub,/companyMailHref\(company\)/);
  assert.match(hub,/Poczta/);
  const main=read("company/[id]/communication/mail/page.js");

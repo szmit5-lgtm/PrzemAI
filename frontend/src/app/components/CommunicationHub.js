@@ -29,7 +29,7 @@ export default function CommunicationHub({company=null}){
    </div>
   </div>
   {mailHref&&<div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/35 bg-[#302b22] p-4 text-amber-100">
-   <div><p className="font-bold">Poczta firmowa · office@dekonica.com</p><p className="mt-1 text-sm">Dostęp do skrzynki i stan monitoringu zostaną sprawdzone po otwarciu ustawień. Samo otwarcie niczego nie wysyła.</p></div>
+   <div><p className="font-bold">Poczta firmowa · {companyName}</p><p className="mt-1 text-sm">Dostęp do skrzynki i stan monitoringu zostaną sprawdzone po otwarciu ustawień. Samo otwarcie niczego nie wysyła.</p></div>
   </div>}
   {company?.slug?.toLowerCase?.()==="dekonica"&&!mailHref&&<p className="mt-4 rounded-xl border border-slate-500 p-3 text-sm text-slate-300">Poczta firmowa: konfiguracja jest dostępna dla uprawnionego właściciela Dekoniki.</p>}
   <div className="mt-4 grid min-w-0 gap-4 xl:grid-cols-2">
