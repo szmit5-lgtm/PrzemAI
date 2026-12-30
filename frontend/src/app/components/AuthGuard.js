@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import CommunicationLauncher from "./CommunicationLauncher";
 import { usePathname, useRouter } from "next/navigation";
 import { getProfile } from "@/lib/api";
 import { parseAuthenticatedProfile } from "@/lib/profilePayload";
@@ -59,5 +60,5 @@ export default function AuthGuard({ children }) {
     );
   }
 
-  return children;
+  return <>{children}{!isPublic&&<Suspense fallback={null}><CommunicationLauncher key={pathname}/></Suspense>}</>;
 }

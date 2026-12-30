@@ -6,6 +6,8 @@ import {ArrowLeft,Wallet,RefreshCw,Link2,ShieldCheck,FileText,
   AlertTriangle,ChevronLeft,ChevronRight,Users,FolderKanban} from "lucide-react";
 import Navbar from "../../../components/Navbar";
 import UserMenu from "../../../components/UserMenu";
+import FinanceSkillSummary from "./FinanceSkillSummary";
+import {readFinanceSearchTarget} from "@/lib/dashboardSearch.mjs";
 import {
  getOrganizationFinanceStatus,linkOrganizationKsef,getOrganizationFinanceSummary,
  getOrganization,
@@ -24,7 +26,12 @@ const SOURCE={INCOMING:"Zakup",OUTGOING:"Sprzedaż"};
 const PAGE_SIZE=50;
 export default function CompanyFinancePage(){
  const {id}=useParams();
+ return <CompanyFinanceScope key={id} id={id}/>;
+}
+function CompanyFinanceScope({id}){
+ const [target,setTarget]=useState(null);
  const [status,setStatus]=useState(null);
+ const [skillScope,setSkillScope]=useState(null);
  const [companyName,setCompanyName]=useState("");
  const [isBankOwner,setIsBankOwner]=useState(false);
  const [summary,setSummary]=useState(null);
@@ -39,9 +46,10 @@ export default function CompanyFinancePage(){
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
  const [refresh,setRefresh]=useState(0);
+ useEffect(()=>{const t=readFinanceSearchTarget(window.location.search);setPage(t.page);setTarget(t);},[]);
  useEffect(()=>{
-  if(!id)return;
-  let active=true;setLoading(true);setError("");setStatus(null);
+  if(!id||!target)return;
+  let active=true;setLoading(true);setError("");setStatus(null);setSkillScope(null);
   setSummary(null);setDocuments([]);setProjects([]);setMembers([]);setHasMore(false);
   setAccountingProjects([]);
   Promise.all([getOrganizationFinanceStatus(id),getOrganization(id)]).then(async ([result,workspace])=>{
@@ -51,6 +59,7 @@ export default function CompanyFinancePage(){
    setIsBankOwner(workspace.data.role==="OWNER");
    const value=result?.data||{};
    setStatus(value);
+   setSkillScope({id:workspace.data.id,canView:value.canView===true&&value.linked===true});
    if(!value.linked||!value.canView){
     setSummary(null);setDocuments([]);setProjects([]);setMembers([]);setAccountingProjects([]);
     return;
@@ -65,7 +74,7 @@ export default function CompanyFinancePage(){
    const settled=await Promise.allSettled(queries);
    if(!active)return;
    if(settled.some(result=>result.status==="rejected"&&[401,403].includes(result.reason?.status))){
-    setStatus(null);throw Error("Brak dostępu do danych finansowych tej spółki.");
+    setStatus(null);setSkillScope(null);throw Error("Brak dostępu do danych finansowych tej spółki.");
    }
    if(settled.some(result=>result.status==="rejected"))setError("Część danych finansowych jest niedostępna.");
    const results=settled.map(result=>result.status==="fulfilled"?result.value:null);
@@ -78,7 +87,11 @@ export default function CompanyFinancePage(){
   }).catch(e=>{if(active){setError(e.message||"Nie udało się pobrać finansów.");setSummary(null);}})
    .finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;};
- },[id,refresh,page]);
+ },[id,refresh,page,target]);
+ useEffect(()=>{
+  if(loading||!target?.id||!status?.canView||!documents.some(d=>d.id===target.id))return;
+  document.getElementById("faktura-"+target.id)?.scrollIntoView({block:"center"});
+ },[loading,target,status,documents]);
  async function doAction(fn,success){
   if(busy)return;setBusy(true);setError("");setNotice("");
   try{await fn();setNotice(success);setRefresh(v=>v+1);}
@@ -115,6 +128,7 @@ export default function CompanyFinancePage(){
     <span>Kwoty na tej stronie są wartościami faktur, a nie potwierdzonymi wpływami lub wypływami bankowymi.
     Dane są wybierane po NIP spółki, dlatego dokumenty z niepełnym NIP mogą wymagać uzupełnienia w KSeF.</span>
    </div>
+   {!loading&&skillScope?.id===id&&skillScope.canView===true&&<FinanceSkillSummary key={JSON.stringify([id,refresh,page])} scope={skillScope} organizationId={id}/>}
    {status?.canView&&<Link href={"/company/"+encodeURIComponent(id)+"/finance/reports"}
     className="mt-5 flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-cyan-400/30 bg-gradient-to-r from-[#123b4b] to-[#19284c] p-5 hover:border-cyan-300/60">
     <span><strong className="block text-lg">Raport miesięczny i kwartalny KSeF</strong>
@@ -197,6 +211,7 @@ export default function CompanyFinancePage(){
       <h2 className="text-xl font-bold">Faktury firmy</h2>
       <span className="text-xs text-slate-400">Strona {page+1} · do {PAGE_SIZE} dokumentów</span>
      </div>
+     {target?.id&&page===target.page&&!documents.some(d=>d.id===target.id)&&<p role="status" className="mt-3 text-xs text-amber-100">Nie znaleziono wybranej faktury na tej stronie. Lista mogła się zmienić; ponów wyszukiwanie.</p>}
      <div className="mt-4 max-w-full overflow-x-auto">
       <table className="min-w-[730px] w-full text-left text-xs sm:text-sm">
        <thead className="border-b border-white/15 text-slate-400">
@@ -204,7 +219,7 @@ export default function CompanyFinancePage(){
          <th className="px-3 py-3">Kontrahent</th><th className="px-3 py-3">Rodzaj</th>
          <th className="px-3 py-3">Inwestycja</th><th className="px-3 py-3 text-right">Kwota faktury</th></tr>
        </thead>
-       <tbody>{documents.map(d=><tr key={d.id} className="border-b border-white/[.06]">
+       <tbody>{documents.map(d=><tr key={d.id} id={"faktura-"+d.id} className={"scroll-mt-24 border-b border-white/[.06] "+(target?.id===d.id?"bg-sky-900/50 ring-inset ring-2 ring-sky-400":"")}>
         <td className="px-3 py-3 text-slate-300">{DATE(d.issueDate)}</td>
         <td className="max-w-32 break-words px-3 py-3">{d.invoiceNumber||"—"}</td>
         <td className="max-w-52 break-words px-3 py-3 text-slate-300">{d.direction==="OUTGOING"?d.buyerName||"—":d.sellerName||"—"}</td>

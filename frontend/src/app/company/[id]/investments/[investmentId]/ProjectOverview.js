@@ -43,8 +43,8 @@ export default function ProjectOverview({ organizationId, investmentId, showYear
   }, [revision, organizationId, investmentId, lastYear]);
 
   return <section id="podsumowanie" className="space-y-3 rounded-2xl border border-cyan-300/30 bg-[#111c35] p-4 sm:p-6 [overflow-wrap:anywhere]">
-    <p className="text-sm font-bold text-cyan-200">Dzisiaj · symulator · tylko odczyt</p>
-    <h2 className="text-xl font-semibold">Ile nas kosztowała inwestycja, co ustaliliśmy ostatnio i co jest do decyzji?</h2>
+    <p className="text-sm font-bold text-cyan-200">Przegląd inwestycji · dane z systemu</p>
+    <h2 className="text-xl font-semibold">Koszty i sprawy wymagające decyzji</h2>
     <button className="min-h-11 rounded-xl bg-cyan-300 px-4 font-bold text-slate-950 disabled:opacity-60"
       disabled={busy} onClick={() => { setBusy(true); setResult(null); setRevision(n => n + 1); }}>
       {busy ? "Sprawdzam źródła…" : result ? "Odśwież podsumowanie" : "Podsumuj projekt"}

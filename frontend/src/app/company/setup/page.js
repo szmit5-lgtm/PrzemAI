@@ -98,7 +98,6 @@ export default function CompanySetupPage(){
      <p className="mt-2 text-sm text-slate-400">Otwórz firmę, aby zarządzać sprawami, dostępem zespołu, logo i domeną.</p>
      <div className="mt-5 space-y-3">
       {companies.map(c=><Link key={c.id} href={"/company/"+encodeURIComponent(c.id)}
-       onClick={()=>{localStorage.setItem("przemai-active-organization",c.id);}}
        className="flex min-w-0 flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-[#172642] p-4 transition hover:border-violet-300/40 hover:bg-[#203252]">
        {c.logoUrl?<img src={c.logoUrl} alt="" className="h-12 w-12 shrink-0 rounded-xl bg-white object-contain p-1"/>:
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-violet-500/15"><Building2 className="text-violet-300" size={24}/></span>}

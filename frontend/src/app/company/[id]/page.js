@@ -4,13 +4,12 @@ import Link from "next/link";
 import {useParams} from "next/navigation";
 import {ArrowLeft,Building2,CheckCircle2,Clock3,ExternalLink,
  Globe2,Plus,RefreshCw,ShieldCheck,Users,Wallet,Copy,Check,
- AlertTriangle,Palette,BriefcaseBusiness,FileText} from "lucide-react";
+ AlertTriangle,Palette,BriefcaseBusiness,FileText,Mail,ArrowRight} from "lucide-react";
 import Navbar from "../../components/Navbar";
 import UserMenu from "../../components/UserMenu";
-import WhatsAppRoutineReplies from "./WhatsAppRoutineReplies";
-import CompanyTodayWhatsApp from "./CompanyTodayWhatsApp";
-import HeatPumpQuote from "./HeatPumpQuote";
 import CompanyDocuments from "./CompanyDocuments";
+import {companyMailHref} from "@/lib/communicationAccess.mjs";
+import {rememberCompanySelection} from "@/lib/companyNavigation.mjs";
 import DocumentScopeSwitcher from "../../components/DocumentScopeSwitcher";
 import {
  getOrganizationWorkspace,createOrganizationTask,changeOrganizationTaskStatus,
@@ -73,7 +72,7 @@ function CompanyWorkspaceScope({id}){
    setDisplayName(company.displayName||company.name);
    setLogoUrl(company.logoUrl||"");
    setAccentColor(company.accentColor||"#8b5cf6");
-   localStorage.setItem("przemai-active-organization",id);
+   rememberCompanySelection(window.localStorage,id);
    if(["OWNER","ADMIN"].includes(company.role)){
     try{
      const result=await getOrganizationMembers(id);
@@ -167,7 +166,7 @@ function CompanyWorkspaceScope({id}){
  return <main className="min-h-screen min-w-0 overflow-x-clip bg-[#080e20] px-3 py-5 text-slate-50 sm:px-6 lg:px-8">
   <div className="mx-auto w-full max-w-7xl min-w-0">
    <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-600 bg-[#14223d] p-4">
-    <Link href="/company/setup" className="inline-flex items-center gap-2 text-sm font-bold text-violet-100"><ArrowLeft size={18}/> Wszystkie firmy</Link><UserMenu/>
+    <Link href={"/company/setup?firma="+encodeURIComponent(id)} className="inline-flex items-center gap-2 text-sm font-bold text-violet-100"><ArrowLeft size={18}/> Wszystkie firmy</Link><UserMenu/>
    </header>
    <Navbar/>
    {loading&&<p className="mt-7 text-sm text-slate-300">Otwieram przestrzeń firmy…</p>}
@@ -178,8 +177,15 @@ function CompanyWorkspaceScope({id}){
      <p className="text-sm font-bold text-sky-200">Dzień dobry</p>
      <h1 id="company-welcome-title" className="mt-2 text-3xl font-bold tracking-tight text-slate-50 sm:text-4xl">Co chcesz dziś załatwić?</h1>
      <p className="mt-3 max-w-xl text-sm leading-6 text-slate-200">Sprawdź zadania i sprawy firmy albo przejdź do asystenta.</p>
-     <Link href={"/chat?firma="+encodeURIComponent(id)} prefetch={false} aria-describedby="company-chat-handoff" className="mt-5 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-blue-700 px-5 text-sm font-bold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200 sm:w-auto">Zapytaj PrzemAI</Link>
+     <div className="mt-5 flex flex-wrap items-center gap-3">
+     <Link href={"/chat?firma="+encodeURIComponent(id)} prefetch={false} aria-describedby="company-chat-handoff" className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-blue-700 px-5 text-sm font-bold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200 sm:w-auto">Zapytaj PrzemAI</Link>
+      {companyMailHref(org)&&<Link href={companyMailHref(org)} prefetch={false}
+       className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-amber-300/50 bg-[#3b3020] px-5 text-sm font-bold text-amber-100 hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200 sm:w-auto">
+       <Mail size={20} aria-hidden="true"/> Poczta <ArrowRight size={17} aria-hidden="true"/>
+      </Link>}
+     </div>
      <p id="company-chat-handoff" className="mt-2 text-xs leading-5 text-slate-300">Otworzysz rozmowę w zakresie <strong>{org.displayName||org.name}</strong>. Nic nie zostanie wysłane automatycznie.</p>
+     {companyMailHref(org)?<p className="mt-2 text-xs text-amber-100">Poczta: konfiguracja i monitoring · dostęp do skrzynki wymaga weryfikacji.</p>:org.slug?.toLowerCase()==="dekonica"?<p className="mt-2 text-xs text-slate-400">Poczta firmowa: konfiguracja dostępna dla uprawnionego właściciela.</p>:null}
     </section>
     <section className="mt-4 min-w-0 overflow-hidden rounded-3xl border border-slate-600 bg-gradient-to-br from-[#1a2c4c] to-[#101c33] p-4 sm:p-7">
      <div className="flex min-w-0 flex-wrap items-center gap-4">
@@ -208,20 +214,20 @@ function CompanyWorkspaceScope({id}){
        className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-sky-300/25 bg-sky-300/10 px-3 text-left text-sm font-semibold text-sky-100 hover:bg-sky-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200">
        <CheckCircle2 size={18} aria-hidden="true"/> Otwarte zadania ({openTasks.length})
       </button>
-      {isOwner&&<a href="#company-today-whatsapp" className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-emerald-300/25 bg-emerald-300/10 px-3 text-sm font-semibold text-emerald-100 hover:bg-emerald-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-200">
-       WhatsApp <span className="text-xs font-normal">(podgląd)</span>
-      </a>}
       <Link href={"/company/"+encodeURIComponent(id)+"/investments"} className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-cyan-300/25 bg-cyan-300/10 px-3 text-sm font-semibold text-cyan-100 hover:bg-cyan-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-200">
        <BriefcaseBusiness size={18} aria-hidden="true"/> Inwestycje
       </Link>
       <Link href={"/company/"+encodeURIComponent(id)+"/finance"} className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-violet-300/25 bg-violet-300/10 px-3 text-sm font-semibold text-violet-100 hover:bg-violet-300/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-200">
-       <Wallet size={18} aria-hidden="true"/> Finanse i KSeF
+       <Wallet size={18} aria-hidden="true"/> Finanse i KSeF · sprawdź dostęp
       </Link>
      </div>
+
+     {isOwner&&<Link href={"/company/"+encodeURIComponent(id)+"/bank"} prefetch={false}
+      className="mt-3 flex min-h-12 min-w-0 items-center gap-2 rounded-xl border border-slate-500 bg-[#1b365a] px-3 text-sm font-semibold text-slate-50 hover:bg-[#24466e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-200">
+      <Wallet size={18} aria-hidden="true"/> Rachunki bankowe · dodaj wyciąg (nie podłącza banku)
+     </Link>}
     </nav>
-    {isAdmin&&org.slug?.toLowerCase()==="dekonica"&&<HeatPumpQuote key={id}/>}
-    {isOwner&&<div id="company-today-whatsapp" tabIndex={-1} className="scroll-mt-4"><CompanyTodayWhatsApp key={"today-"+id} organizationId={id}/></div>}
-    <WhatsAppRoutineReplies key={id} organizationId={id}/>
+    <p className="mt-4 text-xs text-slate-400">Wyceny znajdują się w module Sprzedaż. Telegram, WhatsApp i dostępna poczta firmowa są w chmurce komunikacji.</p>
     <section aria-label="Pulpit firmy" className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
      {[
       {label:"Otwarte zadania",value:openTasks.length,detail:"Do realizacji",icon:BriefcaseBusiness},

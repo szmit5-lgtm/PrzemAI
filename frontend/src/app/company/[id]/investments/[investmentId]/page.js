@@ -2,6 +2,11 @@
 
 import { useEffect, useState } from "react";
 import ProjectOverview from "./ProjectOverview";
+import ProjectDailyReport from "./ProjectDailyReport";
+import ProjectTeam from "./ProjectTeam";
+import {investmentTabFromHash,validReportDate} from "@/lib/projectDayReport.mjs";
+import {LayoutDashboard,FileText,ListChecks,Wallet,ClipboardList,Users} from "lucide-react";
+import { projectDocumentIndex } from "@/lib/projectDocumentIndex.mjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -99,6 +104,31 @@ function Files({ files, onDownload, empty }) {
   </ul>;
 }
 
+function ProjectDocuments({ panel, organizationId, investmentId, onDownload, busy }) {
+  const [query, setQuery] = useState("");
+  const files = projectDocumentIndex(panel, organizationId, investmentId, query);
+  return <div>
+    <p className="text-sm leading-6 text-slate-300">Dokumenty przypisane do tej inwestycji, w tym wgrane rysunki PDF. Wyszukuj po nazwie pliku, np. wpisując branżę lub numer rewizji, jeśli występuje w nazwie.</p>
+    <p className="mt-2 text-sm leading-6 text-amber-100">Brak rejestru rewizji, branż i zatwierdzeń. Data poniżej oznacza dodanie pliku, nie datę jego zatwierdzenia. Przed użyciem sprawdź obowiązującą wersję z projektantem.</p>
+    {files === null ? <p role="alert" className="mt-3 text-rose-200">Nie można potwierdzić dokumentów tej inwestycji.</p> : <>
+      <label className="mt-3 flex flex-col gap-1 text-sm font-semibold">Szukaj po nazwie
+        <input type="search" className={input + " w-full"} maxLength={255} value={query} onChange={event => setQuery(event.target.value)} />
+      </label>
+      <p role="status" className="mt-2 text-sm text-slate-300">{files.length} plików</p>
+      {!files.length ? <p className="mt-2 text-sm text-slate-300">{query.trim() ? "Brak plików pasujących do nazwy." : "Brak przypisanych dokumentów."}</p> :
+        <ul className="mt-2 divide-y divide-white/10">
+          {files.map(file => <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <div className="min-w-0 flex-1">
+              <strong className="block break-all text-sm">{file.name}</strong>
+              <p className="text-xs text-slate-300">{file.uploaded ? "Dodano: " + date.format(new Date(file.uploaded)) : "Brak daty dodania"}</p>
+            </div>
+            <button type="button" className={button} disabled={busy} onClick={() => onDownload(file)} aria-label={"Pobierz " + file.name}>Pobierz</button>
+          </li>)}
+        </ul>}
+    </>}
+  </div>;
+}
+
 function AttachRecords({ organizationId, investmentId, onAttached }) {
   const [kind, setKind] = useState("task");
   const [records, setRecords] = useState(null);
@@ -159,12 +189,24 @@ function InvestmentPanel({ organizationId, investmentId }) {
   const [panel, setPanel] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [actionNotice,setActionNotice]=useState("");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [tab,setTab]=useState("podsumowanie");
+  useEffect(()=>{const update=()=>setTab(investmentTabFromHash(window.location.hash));update();window.addEventListener("hashchange",update);return()=>window.removeEventListener("hashchange",update);},[]);
+  useEffect(()=>{if(!panel)return;const hash=window.location.hash.slice(1);if(hash.startsWith("task-")&&tab==="zadania")document.getElementById(hash)?.scrollIntoView({block:"center"});},[tab,panel]);
+  function selectTab(key){if(busy)return;setTab(key);setActionNotice("");setActionError("");window.history.replaceState(null,"","#"+key);}
   useEffect(() => {
     const controller = new AbortController();
     getInvestmentPanel(organizationId, investmentId, controller.signal)
-      .then(({ data }) => { if (!controller.signal.aborted) setPanel(data); })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        if (data?.investment?.id !== investmentId || data.investment.organizationId !== organizationId) {
+          throw Error("Nie można potwierdzić dostępu do tej inwestycji.");
+        }
+        setLoadError("");
+        setPanel(data);
+      })
       .catch(error => {
         if (!controller.signal.aborted) {
           setPanel(null);
@@ -176,6 +218,7 @@ function InvestmentPanel({ organizationId, investmentId }) {
 
   async function run(action) {
     setActionError("");
+    setActionNotice("");
     setBusy(true);
     try { await action(); }
     catch (error) { setActionError(error.message); }
@@ -196,11 +239,16 @@ function InvestmentPanel({ organizationId, investmentId }) {
   function addTask(event) {
     event.preventDefault();
     const form = event.currentTarget;
-    const title = new FormData(form).get("title");
+    const data=new FormData(form);
+    const title=String(data.get("title")||"").trim();
+    const dueDate=String(data.get("dueDate")||"");
+    const issue=event.nativeEvent.submitter?.value==="issue";
+    if(title.length<3||title.length>160||(dueDate&&!validReportDate(dueDate))){setActionError("Uzupełnij tytuł i poprawny termin.");return;}
     run(async () => {
-      await createInvestmentTask(organizationId, investmentId, title);
+      await createInvestmentTask(organizationId, investmentId, (issue?"Usterka: ":"")+title,{dueDate,priority:issue?"HIGH":"MEDIUM"});
       form.reset();
       setRevision(value => value + 1);
+      setActionNotice(issue?"Zgłoszenie zapisano jako ważne zadanie inwestycji.":"Zadanie dodane do inwestycji.");
     });
   }
 
@@ -230,18 +278,21 @@ function InvestmentPanel({ organizationId, investmentId }) {
           <p className="mt-2 text-slate-300">{statusLabels[panel.investment.status] || statusLabels.NOT_SET}</p>
           {panel.investment.description && <p className="mt-3 whitespace-pre-wrap break-words">{panel.investment.description}</p>}
           <div className="mt-4">
-            <p className="mb-1 text-sm">Postęp prac · {panel.investment.progress == null ? "Brak pomiaru" : panel.investment.progress + "%"}</p>
-            {panel.investment.progress != null && <progress aria-label="Postęp prac" max="100" value={panel.investment.progress} className="w-full accent-cyan-400"/>}
+            <p className="mb-1 text-sm">Postęp podany przez zespół · {Number.isInteger(panel.investment.progress)&&panel.investment.progress>=0&&panel.investment.progress<=100 ? panel.investment.progress + "%" : "Brak pomiaru"}</p>
+            {Number.isInteger(panel.investment.progress)&&panel.investment.progress>=0&&panel.investment.progress<=100&&<div role="progressbar" aria-label="Postęp prac" aria-valuemin={0} aria-valuemax={100} aria-valuenow={panel.investment.progress} className="h-2.5 w-full overflow-hidden rounded-full bg-[#293650]"><div className="h-full rounded-full bg-sky-400" style={{width:panel.investment.progress+"%"}}/></div>}
           </div>
-          <nav aria-label="Sekcje inwestycji" className="mt-3 flex flex-wrap gap-2">
-            {[["zadania", "Zadania"], ["dokumenty", "Dokumenty"], ["sprawozdania", "Sprawozdania"], ["finanse", "Finanse"]]
-              .map(([id, label]) => <a key={id} className={button} href={"#" + id}>{label}</a>)}
+          <nav aria-label="Sekcje inwestycji" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {[["podsumowanie","Przegląd",LayoutDashboard],["dokumenty","Projekt",FileText],["zadania","Zadania",ListChecks],["finanse","Koszty",Wallet],["sprawozdania","Raporty",ClipboardList],["zespol","Zespół",Users]]
+              .map(([key,label,Icon])=><button key={key} type="button" disabled={busy} aria-pressed={tab===key} onClick={()=>selectTab(key)} className={"inline-flex min-h-12 min-w-0 items-center justify-start gap-2 rounded-xl border px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-sky-200 "+(tab===key?"border-sky-400 bg-blue-700 text-white":"border-slate-500 bg-[#14223d] text-slate-100 hover:bg-[#24466e]")}><Icon size={18} aria-hidden="true" className="shrink-0"/>{label}</button>)}
           </nav>
         </header>
-        <ProjectOverview organizationId={organizationId} investmentId={investmentId} key={revision} showYear={showYear}/>
         {actionError && <p role="alert" className="text-rose-200">{actionError}</p>}
-        <div className="grid gap-3 md:grid-cols-2">
-          <Section id="zadania" title="Zadania">
+        {actionNotice&&<p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-950/40 p-3 text-emerald-100">{actionNotice}</p>}
+        {tab==="podsumowanie"&&<>
+          <ProjectOverview organizationId={organizationId} investmentId={investmentId} key={revision} showYear={showYear}/>
+          <Section title="Asystent projektu"><Link className={button} href={"/chat?" + new URLSearchParams({ organizationId, investmentId })}>Zapytaj PrzemAI o tę inwestycję</Link><p className="mt-2 text-xs text-slate-300">Automatyczny nadzór i wysyłka raportów nie są jeszcze uruchomione.</p></Section>
+        </>}
+        {tab==="zadania"&&<Section id="zadania" title="Zadania">
             {!panel.tasks.length && <p className="text-sm text-slate-300">Brak przypisanych zadań.</p>}
             <ul className="divide-y divide-white/10">
               {panel.tasks.map(task => <li id={"task-" + task.id} key={task.id} className="break-words py-2 text-sm">
@@ -262,21 +313,19 @@ function InvestmentPanel({ organizationId, investmentId }) {
             {panel.moreTasks && <p className="text-sm text-slate-300">Wyświetlono 100 najnowszych zadań.</p>}
             <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={addTask}>
               <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">Tytuł zadania
-                <input className={input} required name="title" minLength={3} maxLength={180}/>
+                <input className={input} required name="title" minLength={3} maxLength={160} placeholder="np. Sprawdzić zawór w kotłowni"/>
               </label>
-              <button className={button} disabled={busy}>Dodaj zadanie</button>
+              <label className="flex flex-col gap-1 text-sm">Termin (opcjonalnie)<input type="date" name="dueDate" className={input}/></label>
+              <button type="submit" className={button} disabled={busy}>Dodaj zadanie</button>
+              <button type="submit" value="issue" className="min-h-11 rounded-lg border border-amber-400/40 px-3 text-sm font-bold text-amber-100 hover:bg-amber-400/10 disabled:opacity-50" disabled={busy}>Zgłoś problem</button>
             </form>
-          </Section>
-          <div className="space-y-3">
-            <Section id="dokumenty" title="Dokumenty">
-              <Files files={panel.documents} onDownload={download} empty="Brak przypisanych dokumentów."/>
+            <p className="mt-3 text-xs text-slate-300">Zgłoszenie problemu tworzy ważne zadanie. Dodawanie zdjęć i oznaczanie usterek na rysunku jest kolejnym etapem.</p>
+          </Section>}
+        {tab==="dokumenty"&&<>
+            <Section id="dokumenty" title="Rysunki i dokumenty">
+              <ProjectDocuments panel={panel} organizationId={organizationId} investmentId={investmentId} onDownload={download} busy={busy}/>
             </Section>
-            <Section id="sprawozdania" title="Sprawozdania">
-              <Files files={panel.reports} onDownload={download} empty="Brak przypisanych sprawozdań."/>
-            </Section>
-          </div>
-        </div>
-        {panel.canManage && <Section title="Dodaj lub przypisz rekord">
+        {panel.canManage===true && <Section title="Dodaj lub przypisz rekord">
           <form className="flex flex-wrap items-end gap-3" onSubmit={upload}>
             <label className="flex flex-col gap-1 text-sm">Rodzaj
               <select name="kind" className={input}><option value="document">Dokument</option><option value="report">Sprawozdanie</option></select>
@@ -288,13 +337,18 @@ function InvestmentPanel({ organizationId, investmentId }) {
           </form>
           <AttachRecords organizationId={organizationId} investmentId={investmentId} onAttached={() => setRevision(value => value + 1)}/>
         </Section>}
-        <Finance key={report.revision} year={report.year} setYear={showYear} organizationId={organizationId} investmentId={investmentId}/>
-        <Section title="Agenci">
-          <div className="flex flex-wrap gap-2">
-            <Link className={button} href={"/chat?" + new URLSearchParams({ organizationId, investmentId })}>General Agent</Link>
-            <Link className={button} href={"/chat?" + new URLSearchParams({ organizationId, investmentId, focus: "finance" })}>Przygotuj pytanie dla Financial Agenta</Link>
-          </div>
-        </Section>
+        </>}
+        {tab==="sprawozdania"&&<Section id="sprawozdania" title="Raporty i sprawozdania">
+          <ProjectDailyReport panel={panel} organizationId={organizationId} investmentId={investmentId} busy={busy}
+            onSave={file=>run(async()=>{await uploadOrganizationDocument(organizationId,file,investmentId,true);setRevision(n=>n+1);setActionNotice("Szkic raportu zapisany w tym projekcie. Nie został wysłany.");})}/>
+          <h3 className="mt-5 text-base font-semibold">Zapisane raporty i szkice</h3>
+          <Files files={panel.reports} onDownload={download} empty="Brak przypisanych sprawozdań."/>
+        </Section>}
+        {tab==="finanse"&&<>
+          <Section title="Kosztorys i wynik inwestycji"><p className="text-sm text-slate-300">Zatwierdzony kosztorys, zobowiązania i prognoza końcowego zysku nie zostały jeszcze połączone. Faktury pokazujemy osobno, bez podstawiania ich pod pełny koszt inwestycji.</p></Section>
+          <Finance key={report.revision} year={report.year} setYear={showYear} organizationId={organizationId} investmentId={investmentId}/>
+        </>}
+        {tab==="zespol"&&<Section id="zespol" title="Zespół inwestycji"><ProjectTeam organizationId={organizationId} investmentId={investmentId} canManage={panel.canManage}/></Section>}
       </>}
     </div>
   </main>;

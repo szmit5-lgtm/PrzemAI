@@ -11,7 +11,7 @@ test("company inbox requests only its scoped GET, without cache, and can be canc
     const controller = new AbortController();
     const messages = [{ id: "m1", text: "TEST PRZEMAI" }];
     const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
-        assert.equal(url, "/api/whatsapp/organizations/org%2Fone/messages?limit=25");
+        assert.equal(url, "/api/whatsapp/organizations/org%2Fone/messages?limit=100");
         assert.equal(options.method, "GET");
         assert.equal(options.cache, "no-store");
         assert.equal(options.signal, controller.signal);
@@ -20,6 +20,19 @@ test("company inbox requests only its scoped GET, without cache, and can be canc
     assert.deepEqual(await listRecentCompanyWhatsApp("org/one", { signal: controller.signal }), messages);
     await assert.rejects(listRecentCompanyWhatsApp(""), /Wybierz firmę/);
     assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("contact history uses exact scoped filter and rejects mismatched records", async (t) => {
+    const reply = [{id:"m1",contactWaId:"48123456789",text:"TEST"}];
+    const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+        assert.equal(url, "/api/whatsapp/organizations/orgA/messages?limit=100&contact=48123456789");
+        assert.equal(options.cache,"no-store");
+        return Response.json({success:true,data:reply});
+    });
+    assert.deepEqual(await listRecentCompanyWhatsApp("orgA",{contact:"48123456789"}),reply);
+    await assert.rejects(listRecentCompanyWhatsApp("orgA",{contact:"481234&limit=100"}), /numer kontaktu/);
+    fetch.mock.mockImplementation(async()=>Response.json({success:true,data:[{...reply[0],contactWaId:"49123456789"}]}));
+    await assert.rejects(listRecentCompanyWhatsApp("orgA",{contact:"48123456789"}), /Nieprawidłowa odpowiedź/);
 });
 
 test("inbox rejects denied and malformed replies rather than reporting an empty inbox", async (t) => {
@@ -32,7 +45,10 @@ test("inbox rejects denied and malformed replies rather than reporting an empty 
 test("company page only mounts the inbox for the owner and remounts on company changes", () => {
     const page = file("../src/app/company/[id]/page.js");
     const component = file("../src/app/company/[id]/CompanyTodayWhatsApp.js");
-    assert.match(page, /isOwner&&<div id="company-today-whatsapp"[^>]*><CompanyTodayWhatsApp key=\{"today-"\+id\} organizationId=\{id\}/);
+    const hub=file("../src/app/components/CommunicationHub.js");
+    assert.doesNotMatch(page,/<CompanyTodayWhatsApp/);
+    assert.match(hub,/access.whatsappInbox\?<div/);
+    assert.match(hub,/<CompanyTodayWhatsApp key=\{company.id\} organizationId=\{company.id\}/);
     assert.match(component, /result\?\.organizationId === organizationId/);
     assert.match(component, /return \(\) => controller\.abort\(\)/);
     assert.doesNotMatch(component, /dangerouslySetInnerHTML/);
@@ -46,7 +62,7 @@ test("company quick actions stay scoped and only expose the inbox to owners", ()
     const actions = page.slice(start, end);
     assert.ok(actions.includes('setTab("tasks")'));
     assert.ok(actions.includes("{openTasks.length}"));
-    assert.ok(actions.includes('{isOwner&&<a href="#company-today-whatsapp"'));
+    assert.doesNotMatch(actions,/<CommunicationOverview|<CompanyTodayWhatsApp/);
     for (const target of ["investments", "finance"]) {
         assert.ok(actions.includes('"/company/"+encodeURIComponent(id)+"/' + target + '"'));
     }

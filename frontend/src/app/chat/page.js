@@ -474,9 +474,9 @@ function ChatWorkspace({requestedCompany,personalEntry}){
       <p className="truncate text-xs text-slate-400">Asystent AI · Centrum rozmów</p>
      </div>
     </div>
-    <UserMenu/>
+    <UserMenu showTasks={!explicitCompany} selectedCompany={explicitCompany?requestedCompany:undefined}/>
    </header>
-   <div className="shrink-0 px-3 sm:px-0 [&>div]:!mb-2 [&>div]:!mt-2"><Navbar/></div>
+   <div className="shrink-0 px-3 sm:px-0 [&>div]:!mb-2 [&>div]:!mt-2"><Navbar organizationId={explicitCompany?requestedCompany:null}/></div>
    <div className="relative mt-0 grid min-h-0 min-w-0 flex-1 overflow-hidden border-y border-white/10 bg-[#101a33] shadow-[0_25px_65px_rgba(0,0,0,.28)] sm:mt-3 sm:rounded-[24px] sm:border lg:h-[min(840px,calc(100dvh-200px))] lg:min-h-[580px] lg:flex-none lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]">
     {sidebarOpen&&<button type="button" onClick={()=>setSidebarOpen(false)} aria-label="Zamknij panel rozmów" className="absolute inset-0 z-20 bg-black/60 lg:hidden"/>}
     <aside className={(sidebarOpen?"flex":"hidden")+" absolute inset-y-0 left-0 z-30 w-[min(86vw,320px)] min-h-0 min-w-0 flex-col border-r border-white/10 bg-[#0d1730] shadow-2xl lg:static lg:z-auto lg:flex lg:w-auto lg:shadow-none"}>

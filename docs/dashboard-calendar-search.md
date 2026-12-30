@@ -1,0 +1,7 @@
+# Dashboard: date, authorized tasks and project search
+User request 29.12.2026: calendar next to "Co chcesz dziś załatwić?" and a single search field near the top. Scope of this change is the main dashboard, both modes.
+- Read-only week strip uses the Warsaw civil date, Monday-first week and refresh on focus or every 30 seconds; personal view never requests company tasks. No connected meeting calendar is claimed.
+- The existing CompanyToday widget is re-used in the hero (instead of the decorative bot and separate task panel). It maintains the active owner/admin, company and scoped workspace checks; invalid, missing, incomplete and denied data are not interpreted as no work.
+- One company project search in the header; queries stay on device, no AI/remote search calls, no persistence. Results are filtered by active directory role, explicit project endpoint scope and returned organizationId. Duplicate/malformed IDs do not form results. Eight visible matches; only projects, not invoices/customers/messages. Existing endpoint returns max 150 authorized projects; members receive only assigned projects. Refresh, scope and role changes clear prior results; failure is explicit.
+- No changes to API/database, connections, budget, commercial quote flows, or external sends. Existing navigation, company switch and shortcuts preserved.
+- Tests: dashboard-day.test.mjs, dashboard-day.py, existing frontend regressions. Production release requires exact SHA, CI, reviewed preview and alias verification.

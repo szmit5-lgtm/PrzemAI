@@ -511,10 +511,10 @@ export function attachInvestmentRecord(orgId, investmentId, recordId, kind) {
     });
 }
 
-export function createInvestmentTask(orgId, investmentId, title) {
+export function createInvestmentTask(orgId, investmentId, title, {dueDate, priority} = {}) {
     return request(investmentEndpoint(orgId, investmentId) + "/tasks", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title })
+        body: JSON.stringify({ title, ...(dueDate?{dueDate}:{}), ...(priority?{priority}:{}) })
     });
 }
 
@@ -550,8 +550,8 @@ export async function updateOrganizationInvestment(orgId, investmentId, payload)
   });
 }
 
-export async function getOrganizationDocuments(orgId) {
-  return request("/api/organizations/" + encodeURIComponent(orgId) + "/documents");
+export async function getOrganizationDocuments(orgId,signal) {
+  return request("/api/organizations/" + encodeURIComponent(orgId) + "/documents",{cache:"no-store",signal});
 }
 
 export async function uploadOrganizationDocument(orgId, file, investmentId, report = false) {
@@ -644,8 +644,8 @@ export async function changeOrganizationTaskStatus(id,taskId,status) {
     });
 }
 
-export async function getOrganizationFinanceStatus(orgId){
- return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/status");
+export async function getOrganizationFinanceStatus(orgId,signal){
+ return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/status",{cache:"no-store",signal});
 }
 export async function linkOrganizationKsef(orgId){
  return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/link",{method:"POST"});
@@ -664,9 +664,9 @@ export async function getOrganizationBankKsefMatches(orgId,year){
 export async function getOrganizationFinanceAnnualReport(orgId,year){
  return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/report/"+encodeURIComponent(year));
 }
-export async function getOrganizationFinanceDocuments(orgId,{offset=0,limit=50}={}){
+export async function getOrganizationFinanceDocuments(orgId,{offset=0,limit=50,signal}={}){
  return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/documents?"+
-  new URLSearchParams({offset:String(offset),limit:String(limit)}).toString());
+  new URLSearchParams({offset:String(offset),limit:String(limit)}).toString(),{cache:"no-store",signal});
 }
 export async function assignOrganizationFinanceProject(orgId,documentId,projectId){
  return request("/api/organizations/"+encodeURIComponent(orgId)+"/finance/documents/"+
@@ -754,15 +754,22 @@ export async function createTelegramLinkCode(){
 }
 
 
-export async function listRecentCompanyWhatsApp(organizationId, { signal } = {}) {
+export async function listRecentCompanyWhatsApp(organizationId, { signal, contact = null } = {}) {
     if (typeof organizationId !== "string" || !organizationId.trim()) {
         throw new Error("Wybierz firmę.");
     }
+    if (contact !== null && (typeof contact !== "string" || !/^\d{6,20}$/.test(contact))) {
+        throw new Error("Nieprawidłowy numer kontaktu.");
+    }
     const result = await request(
-        "/api/whatsapp/organizations/" + encodeURIComponent(organizationId) + "/messages?limit=25",
+        "/api/whatsapp/organizations/" + encodeURIComponent(organizationId) + "/messages?limit=100" +
+            (contact ? "&contact=" + encodeURIComponent(contact) : ""),
         { method: "GET", signal, cache: "no-store" }
     );
-    if (result?.success !== true || !Array.isArray(result.data)) {
+    if (result?.success !== true || !Array.isArray(result.data) || result.data.length > 100 ||
+        result.data.some(row => !row || typeof row.id !== "string" || !row.id ||
+            (contact && row.contactWaId !== contact)) ||
+        new Set(result.data.map(row => row.id)).size !== result.data.length) {
         throw new Error("Nieprawidłowa odpowiedź skrzynki WhatsApp.");
     }
     return result.data;
@@ -782,4 +789,9 @@ export function setWhatsAppRoutineReplies(organizationId, contactWaId, enabled, 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contactWaId, enabled, ...(enabled && conversationId && { conversationId }) })
     });
+}
+
+export function getFinanceSkillSummary(organizationId,year,signal){
+ if(typeof organizationId!=="string"||organizationId==="personal"||!/^[A-Za-z0-9_-]{1,128}$/.test(organizationId)||!Number.isInteger(year)||year<2020||year>2100)throw Error("Nieprawidłowy zakres raportu.");
+ return request("/api/organizations/"+encodeURIComponent(organizationId)+"/skills/finance-summary/"+year,{method:"GET",cache:"no-store",signal});
 }

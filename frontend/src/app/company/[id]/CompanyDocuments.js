@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import {validSearchId} from "@/lib/dashboardSearch.mjs";
 import { FileDown, FileText, RefreshCw, UploadCloud, ShieldCheck } from "lucide-react";
 import {
   getOrganizationDocuments, uploadOrganizationDocument, downloadOrganizationDocument
@@ -16,6 +17,9 @@ export default function CompanyDocuments({ organizationId, organizationName }) {
   const [downloading, setDownloading] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [target,setTarget]=useState("");
+  useEffect(()=>{const key=window.location.hash.slice(1);const id=key.startsWith("plik-")?key.slice(5):"";setTarget(validSearchId(id)?id:"");},[organizationId]);
+  useEffect(()=>{if(!loading&&target&&items.some(item=>item.id===target))document.getElementById("plik-"+target)?.scrollIntoView({block:"center"});},[loading,target,items]);
 
   async function refresh() {
     setLoading(true); setError("");
@@ -97,9 +101,10 @@ export default function CompanyDocuments({ organizationId, organizationName }) {
     </form>
     {error && <p role="alert" className="mt-4 rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-200">{error}</p>}
     {notice && <p role="status" className="mt-4 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">{notice}</p>}
+    {!loading&&target&&!items.some(item=>item.id===target)&&<p role="status" className="mt-3 text-xs text-amber-100">Nie znaleziono wybranego pliku w aktualnej bibliotece.</p>}
     <div className="mt-6 flex items-center justify-between gap-2"><h3 className="text-base font-bold">Zapisane dokumenty</h3><span className="text-xs text-slate-400">{loading ? "…" : items.length + " plików"}</span></div>
     {loading ? <p className="mt-4 text-sm text-slate-400">Ładowanie dokumentów…</p> : !items.length ? <div className="mt-3 rounded-xl border border-dashed border-white/15 p-6 text-center text-sm text-slate-400">Nie dodano jeszcze dokumentów do tej firmy.</div> :
-      <ul className="mt-3 space-y-2">{items.map(item => <li key={item.id} className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-white/[.035] p-3">
+      <ul className="mt-3 space-y-2">{items.map(item => <li key={item.id} id={"plik-"+item.id} className={"flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-white/10 p-3 "+(target===item.id?"bg-sky-900/50 ring-2 ring-sky-400":"bg-white/[.035]")}>
         <span className="rounded-lg bg-violet-500/15 p-2 text-violet-200"><FileText size={18}/></span>
         <div className="min-w-0 flex-1">
           <p className="break-all text-sm font-semibold">{item.name}</p>
